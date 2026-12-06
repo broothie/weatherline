@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Weatherline",
+    "slug": "weatherline",
+    "version": "0.1.0",
+    "orientation": "default",
+    "scheme": "weatherline",
+    "userInterfaceStyle": "dark",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.weatherline.app" },
+    "android": { "package": "com.weatherline.app" },
+    "web": { "output": "single", "bundler": "metro" },
+    "plugins": ["expo-router", "@maplibre/maplibre-react-native", ["expo-location", {"locationWhenInUsePermission": "Allow Weatherline to use your location for the local forecast and radar."}]]
+  }
+}
