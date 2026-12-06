@@ -34,7 +34,7 @@ function ForecastCards({data,busy,error,units,refresh}:{data:Forecast|null;busy:
   </Surface>
   <Surface>
    <Kicker>NEXT 12 HOURS</Kicker>
-   <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{gap:8}}>
+   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>
     {data.hourly.time.slice(start,start+12).map((time,j)=>{
      const i=start+j, [name,icon]=condition(data.hourly.weather_code[i]);
      const h=Number(time.slice(11,13));
@@ -72,7 +72,7 @@ export default function Home(){
  const [forecast,setForecast]=useState<Forecast|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState<string|null>(null),[retry,setRetry]=useState(0);
  const [frames,setFrames]=useState<RadarFrame[]>([]),[offset,setOffset]=useState<number|null>(null),[playing,setPlaying]=useState(false);
  const [radarError,setRadarError]=useState<string|null>(null),[radarRetry,setRadarRetry]=useState(0);
- const [opacity,setOpacity]=useState(.72),[radarOn,setRadarOn]=useState(true),[mapIssue,setMapIssue]=useState<string|null>(null);
+ const [mapIssue,setMapIssue]=useState<string|null>(null);
  const radarSupported=hasRadar(place);
  const selectedFrame=offset===null?frames.length-1:Math.min(offset,frames.length-1),frame=frames[selectedFrame]??null;
  const tz=forecast?.timezone||place.timezone||'UTC';
@@ -102,10 +102,10 @@ export default function Home(){
   return ()=>{active=false;clearInterval(timer);clearTimeout(timedOut);request?.abort();};
  },[place,radarSupported,radarRetry]);
  useEffect(()=>{
-  if(!playing||!radarOn||frames.length<2)return;
+  if(!playing||frames.length<2)return;
   const timer=setInterval(()=>setOffset(v=>((v??frames.length-1)+1)%frames.length),1000);
   return ()=>clearInterval(timer);
- },[playing,radarOn,frames.length]);
+ },[playing,frames.length]);
  useEffect(()=>()=>{searchAbort.current?.abort();locationRequest.current++;},[]);
 
  function editSearch(q:string){
@@ -137,8 +137,19 @@ export default function Home(){
    setLocationStatus(err instanceof LocationDenied?'Location access is blocked. Allow it in your browser or device settings, or search for a city.':'Could not get your location. Try again or search for a city.');
   }finally{if(id===locationRequest.current)setLocating(false);}
  }
+ useEffect(()=>{
+  if(!locationStatus)return;
+  const timeout=setTimeout(()=>setLocationStatus(''),6500);
+  return ()=>clearTimeout(timeout);
+ },[locationStatus]);
+
  function move(i:number|null){setPlaying(false);setOffset(i);}
  function togglePlay(){if(!playing&&selectedFrame===frames.length-1)setOffset(0);setPlaying(!playing);}
+ const [timelineWidth,setTimelineWidth]=useState(0);
+ const clock=React.useMemo(()=>new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:tz}),[tz]);
+ const gaps=frames.slice(1).map((f,i)=>Math.round((f.stamp-frames[i].stamp)/60000));
+ const minGap=Math.min(...gaps), maxGap=Math.max(...gaps);
+ const intervalLabel=gaps.length ? ' · '+(minGap===maxGap?minGap:minGap+'–'+maxGap)+' min apart' : '';
  const reload=()=>setRetry(x=>x+1);
 
  return <SafeAreaView style={s.safe} className="flex-1 bg-abyss">
@@ -151,47 +162,52 @@ export default function Home(){
    </XStack>
    <View className="mt-5" style={s.searchBox}>
     <XStack gap={8} alignItems="center">
-     <TextInput accessibilityLabel="Search for a city" value={query} onChangeText={editSearch} onSubmitEditing={doSearch} returnKeyType="search" placeholder="Search for a city" placeholderTextColor={palette.muted} style={s.input}/>
+     <View style={s.searchField}>
+      <TextInput accessibilityLabel="Search for a city" value={query} onChangeText={editSearch} onSubmitEditing={doSearch} returnKeyType="search" placeholder="Search for a city" placeholderTextColor={palette.muted} style={s.input}/>
+      <Pressable accessibilityRole="button" accessibilityLabel="Use my location" accessibilityState={{busy:locating,disabled:locating}} disabled={locating} onPress={()=>void useMyLocation()} style={s.locate}>
+       {locating ? <ActivityIndicator color={palette.accent}/> : <Txt size={23} tone={palette.accent}>⌖</Txt>}
+      </Pressable>
+     </View>
      <Action label={searching?'Searching…':'Search'} onPress={doSearch} disabled={searching}/>
     </XStack>
-    <XStack gap={8} flexWrap="wrap"><Action label={locating?'Getting location…':'Use my location'} onPress={()=>void useMyLocation()} disabled={locating}/></XStack>
-    {locationStatus!==''&&<View accessibilityLiveRegion="polite"><Txt tone={palette.alert}>{locationStatus}</Txt></View>}
     {searchStatus!==''&&<View accessibilityLiveRegion="polite"><Txt tone={palette.muted}>{searchStatus}</Txt></View>}
     {results.length>0&&<YStack gap={4}>{results.map(p=><Pressable key={p.id} onPress={()=>choose(p)} accessibilityRole="button" style={s.result}>
      <Txt strong>{p.name}</Txt><Txt size={13} tone={palette.muted}>{[p.admin1,p.country].filter(Boolean).join(', ')}</Txt>
     </Pressable>)}</YStack>}
    </View>
    <XStack alignItems="flex-end" justifyContent="space-between" gap={10} marginVertical={18} flexWrap="wrap">
-    <YStack gap={3}><Kicker>YOUR LOCAL WEATHER</Kicker><Txt size={32} strong>{place.name}</Txt><Txt tone={palette.muted}>{[place.admin1,place.country].filter(Boolean).join(', ')}</Txt></YStack>
+    <YStack gap={3}><Txt size={32} strong>{place.name}</Txt><Txt tone={palette.muted}>{[place.admin1,place.country].filter(Boolean).join(', ')}</Txt></YStack>
    </XStack>
    <View style={[s.columns, wide&&{flexDirection:'row',alignItems:'flex-start'}]}>
     <View style={[s.mapColumn,wide&&{flex:1,minWidth:0}]}>
      <Surface>
       <XStack justifyContent="space-between" alignItems="center" gap={8} flexWrap="wrap">
        <YStack gap={3}><Kicker>PRECIPITATION RADAR</Kicker><Txt size={22} strong>Radar loop</Txt></YStack>
-       {radarSupported&&<Action label={radarOn?'Radar on':'Radar off'} accessibilityLabel={radarOn?'Hide radar overlay':'Show radar overlay'} selected={radarOn} onPress={()=>{if(radarOn)setPlaying(false);setRadarOn(!radarOn);}}/>}
       </XStack>
       <View style={[s.map,wide&&{height:530}]}>
-       <RadarMap place={place} frame={frame} enabled={radarOn&&frame!==null} opacity={opacity} onIssue={setMapIssue}/>
+       <RadarMap place={place} frame={frame} enabled={frame!==null} opacity={0.72} onIssue={setMapIssue}/>
       </View>
       {mapIssue!==null&&<View accessibilityLiveRegion="polite"><Txt tone={palette.alert}>{mapIssue}</Txt></View>}
       {radarSupported&&radarError&&<YStack gap={5}><Txt tone={palette.alert}>{radarError}</Txt><Action label="Retry radar" onPress={()=>{move(null);setRadarRetry(v=>v+1);}}/></YStack>}
       {radarSupported&&frame?<YStack gap={8}>
-       <XStack alignItems="center" justifyContent="space-between" gap={6} flexWrap="wrap">
-        <XStack gap={6}><Action label={playing?'Pause':'Play'} accessibilityLabel={playing?'Pause radar animation':'Play radar animation'} onPress={togglePlay} disabled={!radarOn||frames.length<2}/>
-        <Action label="Latest" onPress={()=>move(null)} selected={selectedFrame===frames.length-1&&!playing} disabled={!radarOn}/></XStack>
+       <XStack alignItems="center" justifyContent="space-between" gap={8} flexWrap="wrap">
+        <Txt tone={palette.muted} size={13}>{frames.length} {frames.length===1?'frame':'frames'}{intervalLabel}</Txt>
         <Txt strong tone={palette.accent}>{frameTime(frame.stamp,tz)}</Txt>
        </XStack>
-       <XStack gap={3}>
-        {frames.map((stamp,i)=><Pressable key={stamp.stamp} accessibilityRole="button" accessibilityLabel={'Radar frame '+frameTime(stamp.stamp,tz)}
-         accessibilityState={{selected:i===selectedFrame,disabled:!radarOn}} disabled={!radarOn} onPress={()=>move(i)} style={s.tick}>
-         <View style={[s.tickBar,{backgroundColor:i===selectedFrame?palette.accent:'#3f5561'}]}/>
-        </Pressable>)}
-       </XStack>
-       <XStack justifyContent="space-between"><Txt tone={palette.muted} size={13}>{frameTime(frames[0].stamp,tz)}</Txt><Txt tone={palette.muted} size={13}>Latest: {frameTime(frames[frames.length-1].stamp,tz)}</Txt></XStack>
-       <XStack gap={6} alignItems="center" flexWrap="wrap">
-        <Txt tone={palette.muted} size={13}>Overlay</Txt>
-        {[.4,.72,.95].map((a,i)=><Action key={a} label={['Low','Medium','High'][i]} accessibilityLabel={['Low','Medium','High'][i]+' radar opacity'} selected={opacity===a} onPress={()=>setOpacity(a)} disabled={!radarOn}/>)}
+       <XStack alignItems="center" gap={8}>
+        <Action label={playing?'Ⅱ':'▶'} accessibilityLabel={playing?'Pause radar animation':'Play radar animation'} onPress={togglePlay} disabled={frames.length<2}/>
+        <View style={s.timeline} onLayout={event=>setTimelineWidth(event.nativeEvent.layout.width)}>
+         {frames.map(({stamp},i)=>{
+          const labelStride=Math.max(1,Math.ceil(frames.length*42/Math.max(1,timelineWidth)));
+          const selected=i===selectedFrame;
+          return <Pressable key={stamp} accessibilityRole="button" accessibilityLabel={'Radar frame '+frameTime(stamp,tz)}
+           accessibilityState={{selected}} onPress={()=>move(i)} style={s.tick}>
+           <View style={[s.tickBar,{backgroundColor:selected?palette.accent:'#3f5561'}]}/>
+           {i%labelStride===0&&<Text pointerEvents="none" style={s.tickLabel} color={selected?palette.accent:palette.muted}>{clock.format(stamp).split(/\s/)[0]}</Text>}
+          </Pressable>;
+         })}
+        </View>
+        <Action label="Now" onPress={()=>move(null)} selected={selectedFrame===frames.length-1&&!playing}/>
        </XStack>
        <Txt tone={palette.muted} size={13}>Observed precipitation. Clear areas may have no radar echoes.</Txt>
       </YStack>:radarSupported?(radarError?null:<Txt tone={palette.muted}>Loading radar frames…</Txt>):<Txt tone={palette.muted}>NOAA radar covers the U.S. and some nearby territories. Forecasts are available here without radar.</Txt>}
@@ -206,6 +222,9 @@ export default function Home(){
    </View>
   </View>
  </ScrollView>
+ {locationStatus!==''&&<View style={s.toast} accessibilityRole="alert" accessibilityLiveRegion="polite">
+  <Txt tone={palette.alert}>{locationStatus}</Txt>
+ </View>}
  </SafeAreaView>;
 }
 const s=StyleSheet.create({
@@ -214,9 +233,11 @@ const s=StyleSheet.create({
  button:{paddingHorizontal:12,minHeight:42,borderRadius:10,borderWidth:1,borderColor:palette.line,justifyContent:'center',alignItems:'center',backgroundColor:'#172c37'},
  active:{backgroundColor:palette.accent,borderColor:palette.accent},
  logo:{width:37,height:37,borderRadius:11,backgroundColor:palette.accent,alignItems:'center',justifyContent:'center'},
- searchBox:{gap:8},input:{color:palette.fg,backgroundColor:palette.panel,borderColor:palette.line,borderWidth:1,borderRadius:10,minHeight:44,paddingHorizontal:12,flex:1,fontSize:16},
+ searchBox:{gap:8},searchField:{flex:1,flexDirection:'row',alignItems:'center',backgroundColor:palette.panel,borderColor:palette.line,borderWidth:1,borderRadius:10},
+ input:{color:palette.fg,minWidth:0,minHeight:44,paddingHorizontal:12,flex:1,fontSize:16},locate:{width:44,height:44,alignItems:'center',justifyContent:'center'},
+ toast:{position:'absolute',bottom:32,alignSelf:'center',maxWidth:440,marginHorizontal:16,padding:14,borderRadius:12,borderWidth:1,borderColor:palette.line,backgroundColor:palette.panel},
  result:{padding:10,borderColor:palette.line,borderWidth:1,borderRadius:9,backgroundColor:palette.panel},
  map:{height:330,borderRadius:12,overflow:'hidden',backgroundColor:'#dce6e8'},
- tick:{flex:1,height:36,justifyContent:'center'},tickBar:{height:6,borderRadius:4},
+ timeline:{flex:1,minWidth:0,flexDirection:'row',gap:3},tick:{flex:1,minWidth:0,height:44,justifyContent:'center'},tickLabel:{position:'absolute',top:27,left:0,fontSize:11,width:40},tickBar:{height:6,borderRadius:4},
  credits:{marginTop:18,marginBottom:16,gap:5},
 });

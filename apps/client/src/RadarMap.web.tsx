@@ -19,6 +19,12 @@ export default function RadarMap(props:RadarMapProps){
   }catch{current.current.onIssue('This browser could not start the map. The forecast still works below.');return;}
   instance.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
   const onLoad=()=>{
+   // MapLibre initially opens compact attribution once its sources load.
+   const credits=instance.getContainer().querySelector<HTMLDetailsElement>('details.maplibregl-ctrl-attrib');
+   if(credits?.open){
+    credits.open=false;
+    credits.classList.remove('maplibregl-compact-show');
+   }
    ready.current=true;
    syncRadar(instance,current.current);
   };
