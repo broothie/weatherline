@@ -39,5 +39,8 @@ yarn-error.*
 app-example
 
 # generated native folders
-/ios
-/android
+/apps/client/ios
+/apps/client/android
+
+.cloudflare/
+.wrangler/

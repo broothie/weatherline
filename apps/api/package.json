@@ -1,0 +1,22 @@
+{
+  "name": "@weatherline/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@weatherline/weather": "0.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-rc.9",
+    "cf": "1.0.0-rc.7",
+    "tsx": "4.23.15",
+    "typescript": "~5.9.2",
+    "vite": "^8.4.1"
+  }
+}

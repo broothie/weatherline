@@ -1,12 +1,7 @@
-export type Place = { id:number; name:string; latitude:number; longitude:number; admin1?:string; country?:string; country_code?:string; timezone?:string };
+import { forecastPath, forecastSchema, type Forecast, type Place, type Units, type RadarFrame } from '@weatherline/weather';
+export { hasRadar } from '@weatherline/weather';
+export type { Forecast, Place, Units, RadarFrame } from '@weatherline/weather';
 export const BEND:Place = {id:5713587,name:'Bend',admin1:'Oregon',country:'United States',country_code:'US',latitude:44.0582,longitude:-121.3153,timezone:'America/Los_Angeles'};
-export type Units='fahrenheit'|'celsius';
-export type Forecast={
- timezone:string;
- current:{time:string;temperature_2m:number;apparent_temperature:number;relative_humidity_2m:number;weather_code:number;wind_speed_10m:number};
- hourly:{time:string[];temperature_2m:number[];weather_code:number[];precipitation_probability:(number|null)[]};
- daily:{time:string[];temperature_2m_max:number[];temperature_2m_min:number[];weather_code:number[];precipitation_probability_max:(number|null)[]};
-};
 async function json<T>(url:string,signal?:AbortSignal):Promise<T>{
  const result=await fetch(url,{signal}); if(!result.ok) throw new Error('Request failed ('+result.status+')'); return result.json();
 }
@@ -14,30 +9,18 @@ export async function searchPlaces(name:string,signal?:AbortSignal){
  const p=await json<{results?:Place[]}>('https://geocoding-api.open-meteo.com/v1/search?'+new URLSearchParams({name,count:'6',language:'en',format:'json'}),signal);
  return p.results??[];
 }
-export async function getForecast(p:Place,units:Units,signal?:AbortSignal){
- const q=new URLSearchParams({
- latitude:String(p.latitude),longitude:String(p.longitude),timezone:'auto',forecast_days:'7',temperature_unit:units,wind_speed_unit:units==='fahrenheit'?'mph':'kmh',
- current:'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m',
- hourly:'temperature_2m,weather_code,precipitation_probability',daily:'temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max',
- });
- const data=await json<Forecast>('https://api.open-meteo.com/v1/forecast?'+q,signal);
- if(!data.current || !data.hourly?.time?.length || !data.daily?.time?.length) throw new Error('Incomplete forecast');
- return data;
+export async function getForecast(place: Place, units: Units, signal?: AbortSignal) {
+ const origin = process.env.EXPO_PUBLIC_API_ORIGIN ?? (__DEV__ ? 'http://localhost:8787' : '');
+ const path = forecastPath(place, units);
+ const data = await json<unknown>(origin.replace(/\/$/, '') + path, signal);
+ return forecastSchema.parse(data);
 }
 export const BASEMAP='https://tiles.openfreemap.org/styles/positron';
 export const RADAR_BASE='https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity_time/ImageServer';
 export const RADAR_CREDIT='Radar: NOAA / National Weather Service';
-export type RadarFrame={stamp:number; sample:number};
 type CatalogRow={idp_validtime:number|null;idp_validendtime:number|null};
 type RadarCatalog={features?:{attributes:CatalogRow}[];error?:unknown};
 
-export function hasRadar(p:Place){
- const {latitude:y,longitude:x}=p;
- const within=(south:number,north:number,west:number,east:number)=>y>=south&&y<=north&&x>=west&&x<=east;
- // Broad source regions, not a claim about local beam coverage.
- return within(24,50,-126,-65)||within(18,23,-161,-154)||within(51,72,-180,-129)||
-  within(51,55,170,180)||within(16,21,-69,-63)||within(12,16,143,147);
-}
 export function catalogFrames(rows:CatalogRow[]):RadarFrame[]{
  const unique=new Map<number,RadarFrame>();
  for(const {idp_validtime:start,idp_validendtime:end} of rows){

@@ -10,7 +10,6 @@
     "tests/**/*.ts",
     "*.d.ts",
     "tamagui.config.ts",
-    ".expo/types/**/*.ts",
     "nativewind-env.d.ts"
   ]
 }
