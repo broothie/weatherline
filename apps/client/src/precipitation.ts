@@ -10,7 +10,7 @@ export const precipColors = {
   Unavailable: '#737782',
 };
 type PrecipType = keyof typeof precipColors;
-const wetCodes: Partial<Record<number, PrecipType>> = {
+export const wetCodes: Partial<Record<number, PrecipType>> = {
   51: 'Drizzle',
   53: 'Drizzle',
   55: 'Drizzle',

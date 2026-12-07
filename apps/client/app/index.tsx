@@ -45,6 +45,7 @@ import {
   type TemperatureRange,
   temperatureY,
 } from '../src/TemperatureGradient';
+import { ForecastSky } from '../src/ForecastSky';
 import RadarMap from '../src/RadarMap';
 import {
   DEFAULT_PLACE,
@@ -523,14 +524,27 @@ function ForecastColumn({
       accessibilityLabel={`${[label, date].filter(Boolean).join(', ')}, ${name}, ${pop(rain)} chance of precipitation. ${totalLabel}, low ${degree(low)}, high ${degree(high)}. ${coverLabel} ${coverPercent === null ? 'unavailable' : pop(coverPercent)}. ${precipitationLabel}. Hourly cloud cover: ${cloudCover.map((value) => (value === null ? 'unavailable' : value + '%')).join(', ')}`}
       style={s.rangeColumn}
     >
-      <Txt size={14} strong>
-        {label}
-      </Txt>
-      {date && (
-        <Txt size={12} tone={palette.muted}>
-          {date}
+      <ForecastSky
+        probability={rain}
+        periodHours={(precipitation.length * minutes) / 60}
+        totalMm={totalMm}
+        last={rangeIndex === ranges.length - 1}
+        code={code}
+        cover={coverPercent}
+        index={rangeIndex}
+        panel={palette.panel}
+        precipitation={precipitation}
+      />
+      <View style={s.forecastPeriod}>
+        <Txt size={14} strong>
+          {label}
         </Txt>
-      )}
+        {date && (
+          <Txt size={12} tone={palette.fg}>
+            {date}
+          </Txt>
+        )}
+      </View>
       <View>
         <Icon size={20} color={palette.accent} />
         <HoverValues
@@ -743,6 +757,7 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          style={s.chartScroll}
           contentContainerStyle={s.chartColumns}
         >
           {hours.map((time, j) => {
@@ -778,6 +793,7 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          style={s.chartScroll}
           contentContainerStyle={s.chartColumns}
         >
           {daily.time.map((day, i) => (
@@ -1447,7 +1463,8 @@ const s = StyleSheet.create({
   scroll: { alignItems: 'center' },
   pageWidth: { width: '100%', maxWidth: 1292, paddingHorizontal: 16 },
   columns: { gap: 14 },
-  chartColumns: { flexGrow: 1, flexDirection: 'row' },
+  chartScroll: { marginHorizontal: -16 },
+  chartColumns: { flexGrow: 1, flexDirection: 'row', paddingHorizontal: 16 },
   infoButton: {
     minWidth: 36,
     minHeight: 36,
@@ -1499,6 +1516,13 @@ const s = StyleSheet.create({
     flexBasis: 124,
     minWidth: 124,
     alignItems: 'center',
+    gap: 4,
+  },
+  forecastPeriod: {
+    position: 'relative',
+    zIndex: 1,
+    alignItems: 'center',
+    paddingTop: 6,
     gap: 4,
   },
   button: {
