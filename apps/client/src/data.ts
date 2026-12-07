@@ -16,40 +16,31 @@ export async function getForecast(place: Place, units: Units, signal?: AbortSign
  return forecastSchema.parse(data);
 }
 export const BASEMAP='https://tiles.openfreemap.org/styles/positron';
-export const RADAR_BASE='https://mapservices.weather.noaa.gov/eventdriven/rest/services/radar/radar_base_reflectivity_time/ImageServer';
-export const RADAR_CREDIT='Radar: NOAA / National Weather Service';
-type CatalogRow={idp_validtime:number|null;idp_validendtime:number|null};
-type RadarCatalog={features?:{attributes:CatalogRow}[];error?:unknown};
+export const RADAR_CREDIT='Forecast: NOAA HRRR via Iowa Environmental Mesonet';
+const IEM = 'https://mesonet.agron.iastate.edu';
+const MINUTE = 60_000;
 
-export function catalogFrames(rows:CatalogRow[]):RadarFrame[]{
- const unique=new Map<number,RadarFrame>();
- for(const {idp_validtime:start,idp_validendtime:end} of rows){
-  if(start===null||end===null||!Number.isFinite(start)||!Number.isFinite(end)||end<start)continue;
-  const sample=end>start?Math.floor(start+(end-start)/2):start;
-  if(!unique.has(start))unique.set(start,{stamp:start,sample});
- }
- const sorted=[...unique.values()].sort((a,b)=>a.stamp-b.stamp);
- const frames:RadarFrame[]=[];
- for(const frame of sorted){
-  const last=frames.at(-1);
-  if(last&&frame.stamp-last.stamp<90_000)frames[frames.length-1]=frame;
-  else frames.push(frame);
- }
- const latest=frames.at(-1);
- return latest?frames.filter(f=>latest.stamp-f.stamp<=65*60_000).slice(-13):[];
+export async function getForecastRun(signal: AbortSignal) {
+ const metadata = await json<{ model_init_utc: string }>(IEM + '/data/gis/images/4326/hrrr/refd_1080.json', signal);
+ const run = Date.parse(metadata.model_init_utc);
+ if (!Number.isFinite(run) || run > Date.now()) throw new Error('Invalid HRRR initialization');
+ return run;
 }
-export async function getRadarFrames(p:Place,signal?:AbortSignal){
- const params=new URLSearchParams({where:'1=1',geometry:`${p.longitude},${p.latitude}`,geometryType:'esriGeometryPoint',
-  inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'idp_validtime,idp_validendtime',returnGeometry:'false',
-  orderByFields:'idp_validtime DESC',resultRecordCount:'50',f:'json'});
- const data=await json<RadarCatalog>(RADAR_BASE+'/query?'+params,signal);
- if(data.error||!data.features)throw new Error('Radar catalog unavailable');
- const frames=catalogFrames(data.features.map(f=>f.attributes));
- if(!frames.length)throw new Error('No recent radar frames for this area');
+
+export function radarTimeline(run: number | null, now: number): RadarFrame[] {
+ const step = 15 * MINUTE;
+ const current = Math.floor(now / step) * step;
+ if (run === null || current < run) return [];
+ const end = Math.min(current + 120 * MINUTE, run + 1080 * MINUTE);
+ const frames: RadarFrame[] = [];
+ for (let stamp = current; stamp <= end; stamp += step) frames.push({stamp, run});
  return frames;
 }
-export function radarTiles(frame:RadarFrame){
- return RADAR_BASE+'/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&time='+frame.sample+'&f=image';
+
+export function radarTiles(frame: RadarFrame) {
+ const run = new Date(frame.run).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+ const lead = String((frame.stamp - frame.run) / MINUTE).padStart(4, '0');
+ return IEM + '/cache/tile.py/1.0.0/hrrr::REFD-F' + lead + '-' + run + '/{z}/{x}/{y}.png';
 }
 export function currentPlace(latitude:number,longitude:number):Place{
  return {id:-1,name:'Current location',latitude,longitude};

@@ -4,7 +4,7 @@ import Head from 'expo-router/head';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Text,XStack,YStack} from 'tamagui';
 import RadarMap from '../src/RadarMap';
-import {BEND,Place,Forecast,Units,condition,frameTime,getForecast,hasRadar,hourlyStart,currentPlace,getRadarFrames,searchPlaces,type RadarFrame} from '../src/data';
+import {BEND,Place,Forecast,Units,condition,frameTime,getForecast,hasRadar,hourlyStart,currentPlace,getForecastRun,radarTimeline,searchPlaces,type RadarFrame} from '../src/data';
 import {deviceCoordinates,LocationDenied} from '../src/location';
 
 const palette={bg:'#08141c',panel:'#0f202a',line:'#263843',fg:'#eef7f6',muted:'#abc1ca',accent:'#a9ebcf',dark:'#0b2821',alert:'#ffd5a7'};
@@ -62,6 +62,29 @@ function ForecastCards({data,busy,error,units,refresh}:{data:Forecast|null;busy:
  </YStack>;
 }
 
+function RadarTimeline({slots, selected, tz, onSelect}: {
+ slots: RadarFrame[]; selected: number; tz: string; onSelect: (slot: RadarFrame) => void;
+}) {
+ const [width,setWidth]=useState(0);
+ const clock=React.useMemo(()=>new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:tz}),[tz]);
+ const stride=Math.max(1,Math.ceil(slots.length*42/Math.max(1,width)));
+ return <View style={[s.section,s.timeline]} onLayout={e=>setWidth(e.nativeEvent.layout.width)}>
+  {slots.map((slot,i)=>{
+   const time=slot.stamp, isNow=i===0;
+   const active=time===selected;
+   const color=isNow?palette.fg:'#efc58e';
+   const showLabel=i%stride===0;
+   const label=isNow?'Now':clock.format(time).split(/\s/)[0];
+   return <Pressable key={time} accessibilityRole="button" accessibilityState={{selected:active}}
+    accessibilityLabel={(isNow?'Now, ':'')+'forecast radar frame '+frameTime(time,tz)}
+    onPress={()=>onSelect(slot)} style={s.tick}>
+    <View style={[s.tickBar,{backgroundColor:color,opacity:active?1:.42}]}/>
+    {showLabel&&<Text pointerEvents="none" style={[s.tickLabel,i===slots.length-1&&s.lastTickLabel]} color={active||isNow?color:palette.muted}>{label}</Text>}
+   </Pressable>;
+  })}
+ </View>;
+}
+
 export default function Home(){
  const wide=useWindowDimensions().width>=940;
  const [place,setPlace]=useState<Place>(BEND),[units,setUnits]=useState<Units>('fahrenheit');
@@ -70,11 +93,42 @@ export default function Home(){
  const locationRequest=useRef(0);
  const [locating,setLocating]=useState(false),[locationStatus,setLocationStatus]=useState('');
  const [forecast,setForecast]=useState<Forecast|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState<string|null>(null),[retry,setRetry]=useState(0);
- const [frames,setFrames]=useState<RadarFrame[]>([]),[offset,setOffset]=useState<number|null>(null),[playing,setPlaying]=useState(false);
- const [radarError,setRadarError]=useState<string|null>(null),[radarRetry,setRadarRetry]=useState(0);
+ const [selectedStamp,setSelectedStamp]=useState<number|null>(null),[playing,setPlaying]=useState(false);
+ const [radarRetry,setRadarRetry]=useState(0);
  const [mapIssue,setMapIssue]=useState<string|null>(null);
  const radarSupported=hasRadar(place);
- const selectedFrame=offset===null?frames.length-1:Math.min(offset,frames.length-1),frame=frames[selectedFrame]??null;
+ const [run,setRun]=useState<number|null>(null);
+ const [clockTime,setClockTime]=useState(Date.now);
+ const [runError,setRunError]=useState(false);
+ const slots=React.useMemo(()=>radarTimeline(radarSupported?run:null,clockTime),[radarSupported,run,clockTime]);
+ const nowSlot=slots[0];
+ const frame=slots.find(slot=>slot.stamp===selectedStamp) ?? nowSlot ?? null;
+ const radarError=runError || (run!==null && !slots.length);
+
+ useEffect(()=>{
+  const tick=setInterval(()=>setClockTime(Date.now()),15000);
+  return ()=>clearInterval(tick);
+ },[]);
+ useEffect(()=>{
+  if(!radarSupported)return;
+  let request: AbortController;
+  let active=true;
+  const refresh=async()=>{
+   request?.abort();
+   const ac=new AbortController();
+   request=ac;
+   const timeout=setTimeout(()=>ac.abort(),14000);
+   try {
+    const next=await getForecastRun(ac.signal);
+    if(!ac.signal.aborted){setRun(next);setClockTime(Date.now());setRunError(false);}
+   } catch {
+    if(active && request===ac)setRunError(true);
+   } finally {clearTimeout(timeout);}
+  };
+  void refresh();
+  const poll=setInterval(refresh,120000);
+  return ()=>{active=false;clearInterval(poll);request?.abort();};
+ },[radarSupported,radarRetry]);
  const tz=forecast?.timezone||place.timezone||'UTC';
 
  useEffect(()=>{
@@ -85,27 +139,13 @@ export default function Home(){
   return ()=>ac.abort();
  },[place,units,retry]);
  useEffect(()=>{
-  setFrames([]);setRadarError(null);setMapIssue(null);
-  if(!radarSupported)return;
-  let active=true, request:AbortController|undefined,timedOut:ReturnType<typeof setTimeout>|undefined;
-  const load=()=>{
-   request?.abort();clearTimeout(timedOut);
-   const ac=new AbortController();request=ac;
-   timedOut=setTimeout(()=>ac.abort(),14_000);
-   getRadarFrames(place,ac.signal).then(next=>{
-    if(active&&request===ac){setFrames(prev=>prev.at(-1)?.sample===next.at(-1)?.sample?prev:next);setRadarError(null);}
-   }).catch(()=>{
-    if(active&&request===ac)setRadarError('Could not refresh radar frames. Try again.');
-   }).finally(()=>{if(request===ac)clearTimeout(timedOut);});
-  };
-  load();const timer=setInterval(load,120_000);
-  return ()=>{active=false;clearInterval(timer);clearTimeout(timedOut);request?.abort();};
- },[place,radarSupported,radarRetry]);
- useEffect(()=>{
-  if(!playing||frames.length<2)return;
-  const timer=setInterval(()=>setOffset(v=>((v??frames.length-1)+1)%frames.length),1000);
+  if(!playing||slots.length<2)return;
+  const timer=setInterval(()=>setSelectedStamp(previous=>{
+   const index=slots.findIndex(slot=>slot.stamp===(previous??nowSlot?.stamp));
+   return slots[(index+1)%slots.length].stamp;
+  }),1000);
   return ()=>clearInterval(timer);
- },[playing,frames.length]);
+ },[playing,slots,nowSlot]);
  useEffect(()=>()=>{searchAbort.current?.abort();locationRequest.current++;},[]);
 
  function editSearch(q:string){
@@ -122,7 +162,7 @@ export default function Home(){
  function choose(p:Place){
   locationRequest.current++;setLocating(false);setLocationStatus('');
   searchAbort.current?.abort();setSearching(false);
-  setPlace(p);setResults([]);setQuery('');setSearchStatus('');setOffset(null);setPlaying(false);
+  setPlace(p);setResults([]);setQuery('');setSearchStatus('');setSelectedStamp(null);setPlaying(false);
  }
  async function useMyLocation(){
   const id=++locationRequest.current;
@@ -143,13 +183,10 @@ export default function Home(){
   return ()=>clearTimeout(timeout);
  },[locationStatus]);
 
- function move(i:number|null){setPlaying(false);setOffset(i);}
- function togglePlay(){if(!playing&&selectedFrame===frames.length-1)setOffset(0);setPlaying(!playing);}
- const [timelineWidth,setTimelineWidth]=useState(0);
- const clock=React.useMemo(()=>new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:tz}),[tz]);
- const gaps=frames.slice(1).map((f,i)=>Math.round((f.stamp-frames[i].stamp)/60000));
- const minGap=Math.min(...gaps), maxGap=Math.max(...gaps);
- const intervalLabel=gaps.length ? ' · '+(minGap===maxGap?minGap:minGap+'–'+maxGap)+' min apart' : '';
+ function move(stamp:number|null){setPlaying(false);setSelectedStamp(stamp);}
+ function togglePlay(){
+  setPlaying(!playing);
+ }
  const reload=()=>setRetry(x=>x+1);
 
  return <SafeAreaView style={s.safe} className="flex-1 bg-abyss">
@@ -181,43 +218,27 @@ export default function Home(){
    <View style={[s.columns, wide&&{flexDirection:'row',alignItems:'flex-start'}]}>
     <View style={[s.mapColumn,wide&&{flex:1,minWidth:0}]}>
      <Surface>
-      <XStack justifyContent="space-between" alignItems="center" gap={8} flexWrap="wrap">
-       <YStack gap={3}><Kicker>PRECIPITATION RADAR</Kicker><Txt size={22} strong>Radar loop</Txt></YStack>
-      </XStack>
       <View style={[s.map,wide&&{height:530}]}>
        <RadarMap place={place} frame={frame} enabled={frame!==null} opacity={0.72} onIssue={setMapIssue}/>
       </View>
       {mapIssue!==null&&<View accessibilityLiveRegion="polite"><Txt tone={palette.alert}>{mapIssue}</Txt></View>}
-      {radarSupported&&radarError&&<YStack gap={5}><Txt tone={palette.alert}>{radarError}</Txt><Action label="Retry radar" onPress={()=>{move(null);setRadarRetry(v=>v+1);}}/></YStack>}
+      {radarSupported&&radarError&&<YStack gap={5}><Txt tone={palette.alert}>Could not refresh the radar forecast.</Txt><Action label="Retry radar" onPress={()=>{move(null);setRadarRetry(v=>v+1);}}/></YStack>}
       {radarSupported&&frame?<YStack gap={8}>
-       <XStack alignItems="center" justifyContent="space-between" gap={8} flexWrap="wrap">
-        <Txt tone={palette.muted} size={13}>{frames.length} {frames.length===1?'frame':'frames'}{intervalLabel}</Txt>
-        <Txt strong tone={palette.accent}>{frameTime(frame.stamp,tz)}</Txt>
+       <XStack justifyContent="flex-end">
+        <Txt strong tone="#efc58e">{frame===nowSlot?'Now · ':''}Forecast · {frameTime(frame.stamp,tz)}</Txt>
        </XStack>
        <XStack alignItems="center" gap={8}>
-        <Action label={playing?'Ⅱ':'▶'} accessibilityLabel={playing?'Pause radar animation':'Play radar animation'} onPress={togglePlay} disabled={frames.length<2}/>
-        <View style={s.timeline} onLayout={event=>setTimelineWidth(event.nativeEvent.layout.width)}>
-         {frames.map(({stamp},i)=>{
-          const labelStride=Math.max(1,Math.ceil(frames.length*42/Math.max(1,timelineWidth)));
-          const selected=i===selectedFrame;
-          return <Pressable key={stamp} accessibilityRole="button" accessibilityLabel={'Radar frame '+frameTime(stamp,tz)}
-           accessibilityState={{selected}} onPress={()=>move(i)} style={s.tick}>
-           <View style={[s.tickBar,{backgroundColor:selected?palette.accent:'#3f5561'}]}/>
-           {i%labelStride===0&&<Text pointerEvents="none" style={s.tickLabel} color={selected?palette.accent:palette.muted}>{clock.format(stamp).split(/\s/)[0]}</Text>}
-          </Pressable>;
-         })}
-        </View>
-        <Action label="Now" onPress={()=>move(null)} selected={selectedFrame===frames.length-1&&!playing}/>
+        <Action label={playing?'Ⅱ':'▶'} accessibilityLabel={playing?'Pause radar animation':'Play radar animation'} onPress={togglePlay} disabled={slots.length<2}/>
+        <RadarTimeline slots={slots} selected={frame.stamp} tz={tz} onSelect={slot=>move(slot===nowSlot?null:slot.stamp)}/>
        </XStack>
-       <Txt tone={palette.muted} size={13}>Observed precipitation. Clear areas may have no radar echoes.</Txt>
-      </YStack>:radarSupported?(radarError?null:<Txt tone={palette.muted}>Loading radar frames…</Txt>):<Txt tone={palette.muted}>NOAA radar covers the U.S. and some nearby territories. Forecasts are available here without radar.</Txt>}
+      </YStack>:radarSupported?(radarError?null:<Txt tone={palette.muted}>Loading radar frames…</Txt>):<Txt tone={palette.muted}>Radar forecasts cover the contiguous U.S.</Txt>}
      </Surface>
     </View>
     <View style={wide?{width:340}:undefined}><ForecastCards data={forecast} busy={busy} error={error} units={units} refresh={reload}/></View>
    </View>
    <View style={s.credits}>
-    <Txt tone={palette.muted} size={13}>Forecasts from Open-Meteo · Radar from NOAA / National Weather Service · Map from OpenFreeMap and OpenStreetMap contributors.</Txt>
-    <XStack gap={12} flexWrap="wrap">{[['Forecast source','https://open-meteo.com/'],['Radar source','https://radar.weather.gov/'],['Map attribution','https://openfreemap.org/']].map(([name,url])=>
+    <Txt tone={palette.muted} size={13}>Forecasts from Open-Meteo · Radar forecast from NOAA HRRR via Iowa Environmental Mesonet · Map from OpenFreeMap and OpenStreetMap contributors.</Txt>
+    <XStack gap={12} flexWrap="wrap">{[['Forecast source','https://open-meteo.com/'],['Radar forecast source','https://mesonet.agron.iastate.edu/GIS/model.phtml'],['Map attribution','https://openfreemap.org/']].map(([name,url])=>
      <Pressable key={url} accessibilityRole="link" onPress={()=>void Linking.openURL(url)}><Txt tone={palette.accent} size={13}>{name}</Txt></Pressable>)}</XStack>
    </View>
   </View>
@@ -238,6 +259,6 @@ const s=StyleSheet.create({
  toast:{position:'absolute',bottom:32,alignSelf:'center',maxWidth:440,marginHorizontal:16,padding:14,borderRadius:12,borderWidth:1,borderColor:palette.line,backgroundColor:palette.panel},
  result:{padding:10,borderColor:palette.line,borderWidth:1,borderRadius:9,backgroundColor:palette.panel},
  map:{height:330,borderRadius:12,overflow:'hidden',backgroundColor:'#dce6e8'},
- timeline:{flex:1,minWidth:0,flexDirection:'row',gap:3},tick:{flex:1,minWidth:0,height:44,justifyContent:'center'},tickLabel:{position:'absolute',top:27,left:0,fontSize:11,width:40},tickBar:{height:6,borderRadius:4},
+ section:{flex:1,minWidth:0},timeline:{minWidth:0,flexDirection:'row',gap:3},tick:{flex:1,minWidth:0,height:44,justifyContent:'center'},tickLabel:{position:'absolute',top:27,left:0,fontSize:11,width:40},lastTickLabel:{left:'auto',right:0,textAlign:'right'},tickBar:{height:6,borderRadius:4},
  credits:{marginTop:18,marginBottom:16,gap:5},
 });

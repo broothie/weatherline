@@ -1,5 +1,5 @@
 # Weatherline
-Radar-first weather for web, built with Expo Router, React Native Web, Tamagui and Tailwind via NativeWind. Bend is the default; you can search for cities worldwide and switch °F/°C. The map plays or scrubs about an hour of observed NOAA precipitation radar in covered U.S. regions, including Hawaiʻi. It is not a forecast of storm movement and is not suitable as the only source for weather safety decisions.
+Radar-first weather for web, built with Expo Router, React Native Web, Tamagui and Tailwind via NativeWind. Bend is the default; you can search for cities worldwide and switch °F/°C. Across the contiguous U.S., the timeline starts at the current forecast frame and advances two hours in 15-minute steps. Use official warnings for weather safety decisions.
 
 ## Workspace layout
 
@@ -23,6 +23,6 @@ Use `npm run android` or `npm run ios` with the appropriate native toolchain. Na
 
 ## Data and limitations
 - [Open-Meteo](https://open-meteo.com/) forecasts and place search. Hosted free access is for noncommercial use with request limits; check terms before launching beyond that. Forecast and radar requests are independent.
-- [NOAA / NWS](https://radar.weather.gov/) time-enabled reflectivity, observed history only. The app reads the latest available catalog frames for the selected area and uses their observation times for playback. Coverage is approximate and transparent pixels can mean either no detectable precipitation or missing coverage. Public endpoints come without a production availability guarantee.
+- [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/GIS/model.phtml) serves NOAA HRRR simulated reflectivity tiles for the radar forecast.
 - [OpenFreeMap](https://openfreemap.org/) map styling and hosted tiles; © OpenStreetMap contributors. Preserve attribution when changing basemaps.
-- No app account or ads. Use my location is optional, foreground-only, and requires browser or OS permission. The forecast API forwards approximate coordinates to Open-Meteo. The client queries NOAA directly for radar. The hosted private Site uses ChatGPT sign-in. No warning feed, push alerts, nowcast, or offline coverage in this version.
+- No app account or ads. Use my location is optional, foreground-only, and requires browser or OS permission. The forecast API forwards approximate coordinates to Open-Meteo. The client requests radar forecast tiles from Iowa State. The hosted private Site uses ChatGPT sign-in. No warning feed, push alerts, nowcast, or offline coverage in this version.

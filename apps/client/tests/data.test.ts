@@ -1,26 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BEND,catalogFrames,condition,currentPlace,frameTime,hasRadar,hourlyStart,radarTiles,type Forecast} from '../src/data';
+import {BEND,radarTimeline,condition,currentPlace,hasRadar,hourlyStart,radarTiles,type Forecast} from '../src/data';
 
-test('NOAA catalog uses observed times, deduplicates close frames and bounds replay',()=>{
- const start=Date.parse('2026-12-04T00:00:00Z');
- const f=catalogFrames([
-  {idp_validtime:start+9*60_000,idp_validendtime:start+9*60_000},
-  {idp_validtime:start+4*60_000,idp_validendtime:start+9*60_000},
-  {idp_validtime:start+30_000,idp_validendtime:start+4*60_000},
-  {idp_validtime:start,idp_validendtime:start+4*60_000},
-  {idp_validtime:start-99*60_000,idp_validendtime:start-98*60_000},
-  {idp_validtime:null,idp_validendtime:null},
- ]);
- assert.deepEqual(f.map(x=>x.stamp),[start+30_000,start+4*60_000,start+9*60_000]);
- assert.equal(f[1].sample,start+390_000);
- assert.match(radarTiles(f[1]),/exportImage\?bbox=\{bbox-epsg-3857\}.*format=png32/);
- assert.match(frameTime(f[2].stamp,'America/Los_Angeles'),/4:09 PM/);
-});
-test('radar includes Bend, Hawaii and Alaska but not Tokyo',()=>{
+test('forecast radar coverage includes Bend',()=>{
  assert.equal(hasRadar(BEND),true);
- assert.equal(hasRadar(currentPlace(20.88,-156.45)),true);
- assert.equal(hasRadar(currentPlace(61.22,-149.9)),true);
+ assert.equal(hasRadar(currentPlace(20.88,-156.45)),false);
+ assert.equal(hasRadar(currentPlace(61.22,-149.9)),false);
  assert.equal(hasRadar(currentPlace(35.68,139.76)),false);
 });
 test('location is represented independently of city search',()=>{
@@ -31,4 +16,16 @@ test('hourly forecast begins at the local reporting hour',()=>{
  assert.equal(hourlyStart(data),1);
  assert.equal(condition(85)[0],'Snow');
  assert.equal(condition(95)[0],'Thunderstorms');
+});
+
+test('forecast uses the next eight quarter hours and the published UTC model run across midnight',()=>{
+ const run=Date.parse('2026-12-06T21:00:00Z');
+ const now=Date.parse('2026-12-07T00:09:00Z');
+ const frames=radarTimeline(run,now);
+ assert.equal(frames.length,9);
+ assert.equal(frames[0].stamp,Date.parse('2026-12-07T00:00:00Z'));
+ assert.equal(frames[8].stamp,Date.parse('2026-12-07T02:00:00Z'));
+ assert.match(radarTiles(frames[1]),/REFD-F0195-202612062100\/\{z\}\/\{x\}\/\{y\}\.png$/);
+ assert.equal(radarTimeline(run,run+19*3600000).length,0);
+ assert.equal(radarTimeline(run,run)[0].stamp,run);
 });
