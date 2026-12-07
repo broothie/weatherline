@@ -39,11 +39,21 @@ export const forecastSchema = z.object({
     weather_code: z.number(),
     wind_speed_10m: z.number(),
   }),
+  minutely_15: z
+    .object({
+      time: z.array(z.string()),
+      temperature_2m: z.array(z.number().nullable()),
+      weather_code: z.array(z.number().nullable()).optional(),
+      precipitation: z.array(z.number().nullable()).optional(),
+    })
+    .optional(),
   hourly: z.object({
     time: z.array(z.string()).min(1),
     temperature_2m: numbers,
     weather_code: numbers,
     precipitation_probability: probabilities,
+    cloud_cover: z.array(z.number().min(0).max(100).nullable()).optional(),
+    precipitation: z.array(z.number().nullable()).optional(),
   }),
   daily: z.object({
     time: z.array(z.string()).min(1),

@@ -33,8 +33,8 @@ test('hourly forecast begins at the local reporting hour', () => {
     },
   } as Forecast;
   assert.equal(hourlyStart(data), 1);
-  assert.equal(condition(85)[0], 'Snow');
-  assert.equal(condition(95)[0], 'Thunderstorms');
+  assert.equal(condition(85), 'Snow');
+  assert.equal(condition(95), 'Thunderstorms');
 });
 
 test('forecast uses the next eight quarter hours and the published UTC model run across midnight', () => {

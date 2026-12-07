@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,9 +10,29 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import {
+  Info,
+  X,
+  Locate,
+  Droplet,
+  CircleDot,
+  Play,
+  Pause,
+  Sun,
+  CloudSun,
+  Cloud,
+  CloudFog,
+  Snowflake,
+  CloudLightning,
+  CloudHail,
+  CloudRain,
+  CircleHelp,
+  type LucideIcon,
+} from 'lucide-react-native';
 import Head from 'expo-router/head';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, XStack, YStack } from 'tamagui';
+import { TemperatureGradient } from '../src/TemperatureGradient';
 import RadarMap from '../src/RadarMap';
 import {
   BEND,
@@ -69,12 +90,14 @@ function Txt({
 }
 function Action({
   label,
+  icon: Icon,
   onPress,
   selected = false,
   disabled = false,
   accessibilityLabel,
 }: {
   label: string;
+  icon?: LucideIcon;
   onPress: () => void;
   selected?: boolean;
   disabled?: boolean;
@@ -94,9 +117,13 @@ function Action({
         disabled && { opacity: 0.42 },
       ]}
     >
-      <Txt tone={selected ? palette.dark : palette.fg} strong size={14}>
-        {label}
-      </Txt>
+      {Icon ? (
+        <Icon size={18} color={palette.fg} />
+      ) : (
+        <Txt tone={selected ? palette.dark : palette.fg} strong size={14}>
+          {label}
+        </Txt>
+      )}
     </Pressable>
   );
 }
@@ -126,7 +153,19 @@ function Surface({ children }: { children: React.ReactNode }) {
     </YStack>
   );
 }
-function ForecastCards({
+const weatherIcons: Record<ReturnType<typeof condition>, LucideIcon> = {
+  Clear: Sun,
+  'Partly cloudy': CloudSun,
+  Overcast: Cloud,
+  Fog: CloudFog,
+  Snow: Snowflake,
+  Thunderstorms: CloudLightning,
+  'Freezing rain': CloudHail,
+  Rain: CloudRain,
+  Unknown: CircleHelp,
+};
+
+function CurrentConditions({
   data,
   busy,
   error,
@@ -155,113 +194,467 @@ function ForecastCards({
         )}
       </Surface>
     );
-  const start = hourlyStart(data),
-    [label, glyph] = condition(data.current.weather_code);
+  const current = data.current;
+  const label = condition(current.weather_code);
+  const Icon = weatherIcons[label];
   return (
-    <YStack gap={12}>
-      <Surface>
-        <Kicker>CURRENT CONDITIONS</Kicker>
-        <XStack alignItems="center" gap={12}>
-          <Txt size={48} strong>
-            {degree(data.current.temperature_2m)}
+    <Surface>
+      <XStack
+        alignItems="center"
+        justifyContent="space-between"
+        flexWrap="wrap"
+        gap={8}
+      >
+        <XStack alignItems="center" gap={10}>
+          <Txt size={28} strong>
+            {degree(current.temperature_2m)}
           </Txt>
-          <Txt size={34} tone={palette.accent}>
-            {glyph}
-          </Txt>
+          <Icon size={22} color={palette.accent} />
+          <Txt strong>{label}</Txt>
         </XStack>
-        <Txt size={19} strong>
-          {label}
-        </Txt>
-        <Txt tone={palette.muted}>
-          Feels like {degree(data.current.apparent_temperature)} · Humidity{' '}
-          {pop(data.current.relative_humidity_2m)}
-        </Txt>
-        <Txt tone={palette.muted}>
-          Wind {Math.round(data.current.wind_speed_10m)}{' '}
+        <Txt size={14} tone={palette.muted}>
+          Feels like {degree(current.apparent_temperature)} · Humidity{' '}
+          {pop(current.relative_humidity_2m)} · Wind{' '}
+          {Math.round(current.wind_speed_10m)}{' '}
           {units === 'fahrenheit' ? 'mph' : 'km/h'}
         </Txt>
-      </Surface>
+      </XStack>
+    </Surface>
+  );
+}
+
+const precipColors = {
+  Rain: '#499eff',
+  Snow: '#ffffff',
+  Hail: '#ff575e',
+  Drizzle: '#53dbce',
+  Freezing: '#ca91ff',
+  Thunderstorm: '#ffbd63',
+  'Type unknown': '#c6b9a7',
+  Dry: palette.line,
+  Unavailable: '#737782',
+};
+type PrecipType = keyof typeof precipColors;
+const wetCodes: Partial<Record<number, PrecipType>> = {
+  51: 'Drizzle',
+  53: 'Drizzle',
+  55: 'Drizzle',
+  56: 'Freezing',
+  57: 'Freezing',
+  61: 'Rain',
+  63: 'Rain',
+  65: 'Rain',
+  66: 'Freezing',
+  67: 'Freezing',
+  71: 'Snow',
+  73: 'Snow',
+  75: 'Snow',
+  77: 'Snow',
+  80: 'Rain',
+  81: 'Rain',
+  82: 'Rain',
+  85: 'Snow',
+  86: 'Snow',
+  95: 'Thunderstorm',
+  96: 'Hail',
+  97: 'Thunderstorm',
+  99: 'Hail',
+};
+type PrecipSample = { amount: number; type: PrecipType };
+
+function skyShade(cover: number | null) {
+  if (cover === null) return 'transparent';
+  const gray = Math.round(235 - cover * 1.72);
+  return `rgb(${gray}, ${gray}, ${gray})`;
+}
+
+function ForecastLegend({
+  units,
+  open,
+  close,
+}: {
+  units: Units;
+  open: boolean;
+  close: () => void;
+}) {
+  return (
+    <Modal
+      accessibilityLabel="Forecast legend"
+      visible={open}
+      transparent
+      animationType="fade"
+      onRequestClose={close}
+    >
+      <View style={s.modalBackdrop}>
+        <Pressable
+          accessible={false}
+          tabIndex={-1}
+          onPress={close}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={s.legendDialog} accessibilityViewIsModal>
+          <XStack justifyContent="flex-end">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close legend"
+              onPress={close}
+              style={s.infoButton}
+            >
+              <X size={20} color={palette.fg} />
+            </Pressable>
+          </XStack>
+          <ScrollView style={{ flexGrow: 0 }}>
+            <YStack gap={5}>
+              <Txt size={12} tone={palette.muted}>
+                Temperature · °{units === 'fahrenheit' ? 'F' : 'C'}
+              </Txt>
+              <View style={{ height: 8, borderRadius: 4, overflow: 'hidden' }}>
+                <TemperatureGradient
+                  low={-30}
+                  high={45}
+                  units="celsius"
+                  horizontal
+                />
+              </View>
+              <XStack justifyContent="space-between">
+                {[-30, -5, 20, 45].map((t) => (
+                  <Txt key={t} size={12} tone={palette.muted}>
+                    {degree(units === 'fahrenheit' ? (t * 9) / 5 + 32 : t)}
+                  </Txt>
+                ))}
+              </XStack>
+              <Txt size={12} tone={palette.muted}>
+                Precipitation · Each segment spans 15 minutes in the hourly
+                forecast or one hour from midnight in the daily forecast.
+                Brighter shades indicate heavier precipitation.
+              </Txt>
+              <XStack flexWrap="wrap" gap={10}>
+                {Object.entries(precipColors).map(([name, color]) => (
+                  <XStack key={name} alignItems="center" gap={4}>
+                    <View
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: 2,
+                        backgroundColor: color,
+                      }}
+                    />
+                    <Txt size={12} tone={palette.muted}>
+                      {name}
+                    </Txt>
+                  </XStack>
+                ))}
+              </XStack>
+              <XStack gap={5} alignItems="center">
+                <Txt size={12} tone={palette.muted}>
+                  Sky · Hourly · Clear
+                </Txt>
+                {[0, 25, 50, 75, 100].map((cover) => (
+                  <View
+                    key={cover}
+                    style={{
+                      width: 9,
+                      height: 7,
+                      backgroundColor: skyShade(cover),
+                    }}
+                  />
+                ))}
+                <Txt size={12} tone={palette.muted}>
+                  Overcast
+                </Txt>
+              </XStack>
+            </YStack>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function ForecastHeading({
+  title,
+  onShowLegend,
+}: {
+  title: string;
+  onShowLegend: () => void;
+}) {
+  return (
+    <XStack alignItems="center" gap={4}>
+      <Kicker>{title.toUpperCase()}</Kicker>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Show ${title.toLowerCase()} legend`}
+        onPress={onShowLegend}
+        style={s.infoButton}
+      >
+        <Info size={17} color={palette.muted} />
+      </Pressable>
+    </XStack>
+  );
+}
+
+// Open-Meteo timestamps accumulations at the end of each interval.
+// Treat local clock strings as a fixed-offset grid, independent of the device zone.
+function precipitationSeries(
+  times: string[],
+  amounts: (number | null)[] | undefined,
+  codes: (number | null)[] | undefined,
+) {
+  const series = new Map<number, PrecipSample>();
+  times.forEach((time, i) => {
+    const amount = amounts?.[i];
+    if (amount == null) return;
+    const code = codes?.[i];
+    const type =
+      amount === 0
+        ? 'Dry'
+        : ((code == null ? undefined : wetCodes[code]) ?? 'Type unknown');
+    series.set(Date.parse(time + 'Z'), { amount, type });
+  });
+  return series;
+}
+
+function precipitationSlots(
+  series: Map<number, PrecipSample>,
+  start: string,
+  count: number,
+  minutes: number,
+) {
+  const time = Date.parse(start + 'Z');
+  return Array.from(
+    { length: count },
+    (_, i) => series.get(time + (i + 1) * minutes * 60000) ?? null,
+  );
+}
+
+function RangeColumn({
+  label,
+  code,
+  rain,
+  precipitation,
+  cloudCover,
+  units,
+  low,
+  high,
+  min,
+  max,
+}: {
+  label: string;
+  code: number;
+  rain: number | null;
+  precipitation: (PrecipSample | null)[];
+  cloudCover: (number | null)[];
+  units: Units;
+  low: number;
+  high: number;
+  min: number;
+  max: number;
+}) {
+  const name = condition(code);
+  const Icon = weatherIcons[name];
+  const readings = cloudCover.filter(
+    (value): value is number => value !== null,
+  );
+  const coverPercent = readings.length
+    ? Math.round(
+        readings.reduce((sum, value) => sum + value, 0) / readings.length,
+      )
+    : null;
+  const coverLabel =
+    cloudCover.length === 1 ? 'Cloud cover' : 'Average cloud cover';
+  const minutes = precipitation.length === 4 ? 15 : 60;
+  const amounts = precipitation.map((sample) =>
+    sample ? `${sample.amount} ${sample.type}` : 'unavailable',
+  );
+  const precipitationLabel = `Precipitation in millimeters per ${minutes} minutes: ${amounts.join(', ')}`;
+  const position = (value: number) =>
+    max > min
+      ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100))
+      : 50;
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${label}, ${name}, ${pop(rain)} chance of precipitation, low ${degree(low)}, high ${degree(high)}. ${coverLabel} ${coverPercent === null ? 'unavailable' : pop(coverPercent)}. ${precipitationLabel}. Hourly cloud cover: ${cloudCover.map((value) => (value === null ? 'unavailable' : value + '%')).join(', ')}`}
+      style={s.rangeColumn}
+    >
+      <Txt size={14} strong>
+        {label}
+      </Txt>
+      <Icon size={20} color={palette.accent} />
+      <Txt size={14} strong>
+        {degree(high)}
+      </Txt>
+      <View style={s.track}>
+        <View
+          style={[
+            s.temperatureBar,
+            {
+              bottom: `${Math.min(position(low), 97)}%`,
+              top: `${100 - position(high)}%`,
+            },
+          ]}
+        >
+          <TemperatureGradient low={low} high={high} units={units} />
+        </View>
+      </View>
+      <Txt size={14} tone={palette.muted}>
+        {degree(low)}
+      </Txt>
+      <View style={s.forecastStrip}>
+        {cloudCover.map((cover, i) => (
+          <View key={i} style={{ flex: 1, backgroundColor: skyShade(cover) }} />
+        ))}
+      </View>
+      <XStack alignItems="center" gap={3}>
+        <Cloud size={12} color={palette.muted} />
+        <Txt size={13} tone={palette.muted}>
+          {pop(coverPercent)}
+        </Txt>
+      </XStack>
+      <View style={[s.forecastStrip, { gap: minutes === 15 ? 2 : 0 }]}>
+        {precipitation.map((sample, i) => {
+          const rate = ((sample?.amount ?? 0) * 60) / minutes;
+          const opacity =
+            rate > 0 && rate < 1 ? 0.72 : rate >= 1 && rate < 4 ? 0.87 : 1;
+          return (
+            <View
+              key={i}
+              style={{
+                flex: 1,
+                opacity,
+                backgroundColor: precipColors[sample?.type ?? 'Unavailable'],
+              }}
+            />
+          );
+        })}
+      </View>
+      <XStack alignItems="center" gap={3}>
+        <Droplet size={12} color={palette.muted} />
+        <Txt size={13} tone={palette.muted}>
+          {pop(rain)}
+        </Txt>
+      </XStack>
+    </View>
+  );
+}
+
+function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
+  const [legendOpen, setLegendOpen] = useState(false);
+  const showLegend = () => setLegendOpen(true);
+  const { hourly, daily, minutely_15: quarterHours } = data;
+  const start = hourlyStart(data);
+  const samples = new Map<string, number[]>();
+  quarterHours?.time.forEach((time, i) => {
+    const value = quarterHours.temperature_2m[i];
+    if (typeof value !== 'number') return;
+    const hour = time.slice(0, 13);
+    const values = samples.get(hour);
+    if (values) values.push(value);
+    else samples.set(hour, [value]);
+  });
+  const quarterRain = precipitationSeries(
+    quarterHours?.time ?? [],
+    quarterHours?.precipitation,
+    quarterHours?.weather_code,
+  );
+  const hourlyRain = precipitationSeries(
+    hourly.time,
+    hourly.precipitation,
+    hourly.weather_code,
+  );
+  const skyByTime = new Map(
+    hourly.time.map((time, i) => [time, hourly.cloud_cover?.[i] ?? null]),
+  );
+  const weeklyLow = Math.min(...daily.temperature_2m_min);
+  const weeklyHigh = Math.max(...daily.temperature_2m_max);
+  return (
+    <>
       <Surface>
-        <Kicker>NEXT 12 HOURS</Kicker>
+        <ForecastHeading title="Next 12 hours" onShowLegend={showLegend} />
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8 }}
+          contentContainerStyle={s.chartColumns}
         >
-          {data.hourly.time.slice(start, start + 12).map((time, j) => {
-            const i = start + j,
-              [name, icon] = condition(data.hourly.weather_code[i]);
-            const h = Number(time.slice(11, 13));
+          {hourly.time.slice(start, start + 12).map((time, j) => {
+            const i = start + j;
+            const day = daily.time.indexOf(time.slice(0, 10));
+            const hour = Number(time.slice(11, 13));
+            const temps = [
+              hourly.temperature_2m[i],
+              ...(samples.get(time.slice(0, 13)) ?? []),
+            ];
+            const low = Math.min(...temps),
+              high = Math.max(...temps);
             return (
-              <YStack
+              <RangeColumn
+                units={units}
                 key={time + i}
-                alignItems="center"
-                gap={3}
-                padding={8}
-                minWidth={60}
-                backgroundColor="#142b36"
-                borderRadius={10}
-                accessible
-                accessibilityLabel={`${h % 12 || 12} ${h >= 12 ? 'PM' : 'AM'}, ${name}, ${degree(data.hourly.temperature_2m[i])}, ${pop(data.hourly.precipitation_probability[i])} chance of precipitation`}
-              >
-                <Txt size={13} tone={palette.muted}>
-                  {j === 0 ? 'Now' : (h % 12 || 12) + (h >= 12 ? ' PM' : ' AM')}
-                </Txt>
-                <Txt size={22} tone={palette.accent}>
-                  {icon}
-                </Txt>
-                <Txt strong>{degree(data.hourly.temperature_2m[i])}</Txt>
-                <Txt size={13} tone={palette.muted}>
-                  {pop(data.hourly.precipitation_probability[i])}
-                </Txt>
-              </YStack>
+                label={
+                  j === 0
+                    ? 'Now'
+                    : (hour % 12 || 12) + (hour >= 12 ? ' PM' : ' AM')
+                }
+                code={hourly.weather_code[i]}
+                precipitation={precipitationSlots(quarterRain, time, 4, 15)}
+                cloudCover={[hourly.cloud_cover?.[i] ?? null]}
+                rain={hourly.precipitation_probability[i]}
+                low={low}
+                high={high}
+                min={daily.temperature_2m_min[day] ?? low}
+                max={daily.temperature_2m_max[day] ?? high}
+              />
             );
           })}
         </ScrollView>
       </Surface>
       <Surface>
-        <Kicker>7-DAY FORECAST</Kicker>
-        {data.daily.time.map((day, i) => {
-          const [name, icon] = condition(data.daily.weather_code[i]);
-          const label =
-            i === 0
-              ? 'Today'
-              : new Intl.DateTimeFormat('en-US', {
-                  weekday: 'short',
-                  timeZone: 'UTC',
-                }).format(new Date(day + 'T12:00:00Z'));
-          return (
-            <XStack
+        <ForecastHeading title="7-day forecast" onShowLegend={showLegend} />
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={s.chartColumns}
+        >
+          {daily.time.map((day, i) => (
+            <RangeColumn
+              units={units}
               key={day}
-              alignItems="center"
-              justifyContent="space-between"
-              gap={8}
-              minHeight={34}
-              accessible
-              accessibilityLabel={`${label}, ${name}, low ${degree(data.daily.temperature_2m_min[i])}, high ${degree(data.daily.temperature_2m_max[i])}, ${pop(data.daily.precipitation_probability_max[i])} chance of precipitation`}
-            >
-              <YStack minWidth={54}>
-                <Txt strong>{label}</Txt>
-              </YStack>
-              <YStack minWidth={32}>
-                <Txt size={20} tone={palette.accent}>
-                  {icon}
-                </Txt>
-              </YStack>
-              <YStack flex={1}>
-                <Txt size={13} tone={palette.muted}>
-                  {pop(data.daily.precipitation_probability_max[i])}
-                </Txt>
-              </YStack>
-              <Txt tone={palette.muted}>
-                {degree(data.daily.temperature_2m_min[i])}
-              </Txt>
-              <Txt strong>{degree(data.daily.temperature_2m_max[i])}</Txt>
-            </XStack>
-          );
-        })}
+              label={
+                i === 0
+                  ? 'Today'
+                  : new Intl.DateTimeFormat('en-US', {
+                      weekday: 'short',
+                      timeZone: 'UTC',
+                    }).format(new Date(day + 'T12:00:00Z'))
+              }
+              code={daily.weather_code[i]}
+              precipitation={precipitationSlots(
+                hourlyRain,
+                day + 'T00:00',
+                24,
+                60,
+              )}
+              cloudCover={Array.from(
+                { length: 24 },
+                (_, hour) =>
+                  skyByTime.get(`${day}T${String(hour).padStart(2, '0')}:00`) ??
+                  null,
+              )}
+              rain={daily.precipitation_probability_max[i]}
+              low={daily.temperature_2m_min[i]}
+              high={daily.temperature_2m_max[i]}
+              min={weeklyLow}
+              max={weeklyHigh}
+            />
+          ))}
+        </ScrollView>
       </Surface>
-    </YStack>
+      <ForecastLegend
+        units={units}
+        open={legendOpen}
+        close={() => setLegendOpen(false)}
+      />
+    </>
   );
 }
 
@@ -542,7 +935,7 @@ export default function Home() {
         />
       </Head>
       <ScrollView style={s.safe} contentContainerStyle={s.scroll}>
-        <View style={s.max}>
+        <View style={[s.pageWidth, { paddingTop: 16 }]}>
           <XStack
             justifyContent="space-between"
             alignItems="center"
@@ -551,9 +944,7 @@ export default function Home() {
           >
             <XStack alignItems="center" gap={9}>
               <View style={s.logo}>
-                <Txt tone={palette.dark} size={23} strong>
-                  ◉
-                </Txt>
+                <CircleDot size={23} color={palette.dark} />
               </View>
               <Txt size={25} strong>
                 Weatherline
@@ -598,9 +989,7 @@ export default function Home() {
                   {locating ? (
                     <ActivityIndicator color={palette.accent} />
                   ) : (
-                    <Txt size={23} tone={palette.accent}>
-                      ⌖
-                    </Txt>
+                    <Locate size={22} color={palette.accent} />
                   )}
                 </Pressable>
               </View>
@@ -649,93 +1038,97 @@ export default function Home() {
               </Txt>
             </YStack>
           </XStack>
-          <View
-            style={[
-              s.columns,
-              wide && { flexDirection: 'row', alignItems: 'flex-start' },
-            ]}
-          >
-            <View style={[s.mapColumn, wide && { flex: 1, minWidth: 0 }]}>
-              <Surface>
-                <View style={[s.map, wide && { height: 530 }]}>
-                  <RadarMap
-                    place={place}
-                    frame={frame}
-                    enabled={frame !== null}
-                    opacity={0.72}
-                    onIssue={setMapIssue}
-                  />
+          <View style={s.columns}>
+            <CurrentConditions
+              data={forecast}
+              busy={busy}
+              error={error}
+              units={units}
+              refresh={reload}
+            />
+            <Surface>
+              <View style={[s.map, wide && { height: 530 }]}>
+                <RadarMap
+                  place={place}
+                  frame={frame}
+                  enabled={frame !== null}
+                  opacity={0.72}
+                  onIssue={setMapIssue}
+                />
+              </View>
+              {mapIssue !== null && (
+                <View accessibilityLiveRegion="polite">
+                  <Txt tone={palette.alert}>{mapIssue}</Txt>
                 </View>
-                {mapIssue !== null && (
-                  <View accessibilityLiveRegion="polite">
-                    <Txt tone={palette.alert}>{mapIssue}</Txt>
-                  </View>
-                )}
-                {radarSupported && radarError && (
-                  <YStack gap={5}>
-                    <Txt tone={palette.alert}>
-                      Could not refresh the radar forecast.
-                    </Txt>
-                    <Action
-                      label="Retry radar"
-                      onPress={() => {
-                        move(null);
-                        setRadarRetry((v) => v + 1);
-                      }}
-                    />
-                  </YStack>
-                )}
-                {radarSupported && frame ? (
-                  <YStack gap={8}>
-                    <XStack justifyContent="flex-end">
-                      <Txt strong tone="#efc58e">
-                        {frame === nowSlot ? 'Now · ' : ''}Forecast ·{' '}
-                        {frameTime(frame.stamp, tz)}
-                      </Txt>
-                    </XStack>
-                    <XStack alignItems="center" gap={8}>
-                      <Action
-                        label={playing ? 'Ⅱ' : '▶'}
-                        accessibilityLabel={
-                          playing
-                            ? 'Pause radar animation'
-                            : 'Play radar animation'
-                        }
-                        onPress={togglePlay}
-                        disabled={slots.length < 2}
-                      />
-                      <RadarTimeline
-                        slots={slots}
-                        selected={frame.stamp}
-                        tz={tz}
-                        onSelect={(slot) =>
-                          move(slot === nowSlot ? null : slot.stamp)
-                        }
-                      />
-                    </XStack>
-                  </YStack>
-                ) : radarSupported ? (
-                  radarError ? null : (
-                    <Txt tone={palette.muted}>Loading radar frames…</Txt>
-                  )
-                ) : (
-                  <Txt tone={palette.muted}>
-                    Radar forecasts cover the contiguous U.S.
+              )}
+              {radarSupported && radarError && (
+                <YStack gap={5}>
+                  <Txt tone={palette.alert}>
+                    Could not refresh the radar forecast.
                   </Txt>
-                )}
-              </Surface>
-            </View>
-            <View style={wide ? { width: 340 } : undefined}>
-              <ForecastCards
-                data={forecast}
-                busy={busy}
-                error={error}
-                units={units}
-                refresh={reload}
-              />
-            </View>
+                  <Action
+                    label="Retry radar"
+                    onPress={() => {
+                      move(null);
+                      setRadarRetry((v) => v + 1);
+                    }}
+                  />
+                </YStack>
+              )}
+              {radarSupported && frame ? (
+                <YStack gap={8}>
+                  <XStack justifyContent="flex-end">
+                    <Txt strong tone="#efc58e">
+                      {frame === nowSlot ? 'Now · ' : ''}Forecast ·{' '}
+                      {frameTime(frame.stamp, tz)}
+                    </Txt>
+                  </XStack>
+                  <XStack alignItems="center" gap={8}>
+                    <Action
+                      icon={playing ? Pause : Play}
+                      label={
+                        playing
+                          ? 'Pause radar animation'
+                          : 'Play radar animation'
+                      }
+                      onPress={togglePlay}
+                      disabled={slots.length < 2}
+                    />
+                    <RadarTimeline
+                      slots={slots}
+                      selected={frame.stamp}
+                      tz={tz}
+                      onSelect={(slot) =>
+                        move(slot === nowSlot ? null : slot.stamp)
+                      }
+                    />
+                  </XStack>
+                </YStack>
+              ) : radarSupported ? (
+                radarError ? null : (
+                  <Txt tone={palette.muted}>Loading radar frames…</Txt>
+                )
+              ) : (
+                <Txt tone={palette.muted}>
+                  Radar forecasts cover the contiguous U.S.
+                </Txt>
+              )}
+            </Surface>
+            {forecast && <ForecastCharts units={units} data={forecast} />}
           </View>
-          <View style={s.credits}>
+        </View>
+        <YStack
+          role="contentinfo"
+          accessibilityLabel="Attributions"
+          alignSelf="stretch"
+          alignItems="center"
+          marginTop={24}
+          paddingVertical={20}
+          backgroundColor={palette.panel}
+          borderTopWidth={1}
+          borderTopColor={palette.line}
+        >
+          <YStack style={s.pageWidth} gap={6}>
             <Txt tone={palette.muted} size={13}>
               Forecasts from Open-Meteo · Radar forecast from NOAA HRRR via Iowa
               Environmental Mesonet · Map from OpenFreeMap and OpenStreetMap
@@ -761,8 +1154,8 @@ export default function Home() {
                 </Pressable>
               ))}
             </XStack>
-          </View>
-        </View>
+          </YStack>
+        </YStack>
       </ScrollView>
       {locationStatus !== '' && (
         <View
@@ -778,10 +1171,63 @@ export default function Home() {
 }
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: palette.bg },
-  scroll: { padding: 16, alignItems: 'center' },
-  max: { width: '100%', maxWidth: 1260 },
+  scroll: { alignItems: 'center' },
+  pageWidth: { width: '100%', maxWidth: 1292, paddingHorizontal: 16 },
   columns: { gap: 14 },
-  mapColumn: { alignSelf: 'stretch' },
+  chartColumns: { flexGrow: 1, flexDirection: 'row' },
+  infoButton: {
+    minWidth: 36,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  legendDialog: {
+    width: '100%',
+    maxWidth: 430,
+    maxHeight: '90%',
+    gap: 12,
+    padding: 20,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: palette.line,
+    backgroundColor: palette.panel,
+  },
+  forecastStrip: {
+    flexDirection: 'row',
+    width: '92%',
+    height: 7,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  rangeColumn: {
+    flexGrow: 1,
+    flexBasis: 52,
+    minWidth: 52,
+    alignItems: 'center',
+    gap: 4,
+  },
+  track: {
+    width: 7,
+    height: 112,
+    borderRadius: 4,
+    overflow: 'hidden',
+    backgroundColor: palette.line,
+  },
+  temperatureBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    minHeight: 3,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
   button: {
     paddingHorizontal: 12,
     minHeight: 42,
@@ -862,5 +1308,4 @@ const s = StyleSheet.create({
   },
   lastTickLabel: { left: 'auto', right: 0, textAlign: 'right' },
   tickBar: { height: 6, borderRadius: 4 },
-  credits: { marginTop: 18, marginBottom: 16, gap: 5 },
 });

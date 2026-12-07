@@ -102,14 +102,14 @@ export function hourlyStart(data: Forecast) {
   const found = data.hourly.time.findIndex((t) => t.slice(0, 13) >= hour);
   return found < 0 ? 0 : found;
 }
-export function condition(code: number): [string, string] {
-  if (code === 0) return ['Clear', '☀'];
-  if (code === 1 || code === 2) return ['Partly cloudy', '⛅'];
-  if (code === 3) return ['Overcast', '☁'];
-  if (code === 45 || code === 48) return ['Fog', '≋'];
-  if ([71, 73, 75, 77, 85, 86].includes(code)) return ['Snow', '❄'];
-  if (code >= 95) return ['Thunderstorms', '⚡'];
-  if ([56, 57, 66, 67].includes(code)) return ['Freezing rain', '◈'];
-  if (code >= 51) return ['Rain', '☂'];
-  return ['Unknown', '—'];
+export function condition(code: number) {
+  if (code === 0) return 'Clear';
+  if (code === 1 || code === 2) return 'Partly cloudy';
+  if (code === 3) return 'Overcast';
+  if (code === 45 || code === 48) return 'Fog';
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return 'Snow';
+  if (code >= 95) return 'Thunderstorms';
+  if ([56, 57, 66, 67].includes(code)) return 'Freezing rain';
+  if (code >= 51) return 'Rain';
+  return 'Unknown';
 }

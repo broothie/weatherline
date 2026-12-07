@@ -17,6 +17,7 @@
     "@react-navigation/elements": "^2.9.10",
     "@react-navigation/native": "^7.1.33",
     "@tamagui/config": "1.144.4",
+    "@weatherline/weather": "0.1.0",
     "expo": "~55.0.32",
     "expo-constants": "~55.0.17",
     "expo-device": "~55.0.21",
@@ -31,6 +32,7 @@
     "expo-symbols": "~55.0.9",
     "expo-system-ui": "~55.0.22",
     "expo-web-browser": "~55.0.20",
+    "lucide-react-native": "^1.88.0",
     "maplibre-gl": "5.24.1",
     "nativewind": "4.2.7",
     "react": "19.2.0",
@@ -40,10 +42,10 @@
     "react-native-reanimated": "4.2.1",
     "react-native-safe-area-context": "~5.6.2",
     "react-native-screens": "~4.23.0",
+    "react-native-svg": "^15.15.3",
     "react-native-web": "~0.21.0",
     "react-native-worklets": "0.7.4",
-    "tamagui": "1.144.4",
-    "@weatherline/weather": "0.1.0"
+    "tamagui": "1.144.4"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
