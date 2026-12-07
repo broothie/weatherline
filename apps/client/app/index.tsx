@@ -721,6 +721,9 @@ function ForecastColumn({
               backgroundColor={
                 sample ? 'transparent' : precipColors.Unavailable
               }
+              borderTopLeftRadius={3}
+              borderTopRightRadius={3}
+              overflow="hidden"
               flexDirection="column-reverse"
             >
               {sample?.layers.map((layer) => (
