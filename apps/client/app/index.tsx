@@ -1,3 +1,4 @@
+import { HoverSurface, SeriesHover } from '../src/SeriesHover';
 import { HoverValues } from '../src/HoverValues';
 import {
   precipColors,
@@ -20,7 +21,6 @@ import {
   Info,
   X,
   Locate,
-  Droplet,
   CircleDot,
   Play,
   Pause,
@@ -45,6 +45,7 @@ import {
   type TemperatureRange,
   temperatureY,
 } from '../src/TemperatureGradient';
+import { CloudCurve } from '../src/CloudCurve';
 import { ForecastSky } from '../src/ForecastSky';
 import RadarMap from '../src/RadarMap';
 import {
@@ -446,7 +447,87 @@ function precipitationSlots(
   );
 }
 
+type Plot = 'temperature' | 'cloud' | 'precip';
+type MeasurePlot = (plot: Plot, top: number) => void;
+
+function formatPrecip(mm: number, units: Units) {
+  return units === 'fahrenheit'
+    ? Number((mm / 25.4).toFixed(3)) + ' in'
+    : Number(mm.toFixed(3)) + ' mm';
+}
+
+function ForecastGrid({
+  min,
+  max,
+  peak,
+  units,
+  children,
+}: {
+  min: number;
+  max: number;
+  peak: number;
+  units: Units;
+  children: (measure: MeasurePlot) => React.ReactNode;
+}) {
+  const [tops, setTops] = useState<Partial<Record<Plot, number>>>({});
+  const measure: MeasurePlot = (plot, top) =>
+    setTops((previous) =>
+      previous[plot] === top ? previous : { ...previous, [plot]: top },
+    );
+  const temperatures = min === max ? [min] : [max, (max + min) / 2, min];
+  const ticks = [
+    ...temperatures.map((value) => ({
+      top: tops.temperature,
+      offset: temperatureY(value, min, max),
+      label:
+        Number(value.toFixed(1)) + '°' + (units === 'fahrenheit' ? 'F' : 'C'),
+    })),
+    ...[100, 50, 0].map((value) => ({
+      top: tops.cloud,
+      offset: (1 - value / 100) * 44,
+      label: value + '%',
+    })),
+    ...[1, 0.5, 0].map((fraction) => ({
+      top: tops.precip,
+      offset: (1 - fraction) * 35,
+      label: formatPrecip(peak * fraction, units),
+    })),
+  ];
+  return (
+    <View style={s.chartFrame}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={s.chartColumns}
+      >
+        <View style={s.chartBody}>
+          {children(measure)}
+          <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            {ticks.map(({ top, offset }, i) =>
+              top === undefined ? null : (
+                <View key={i} style={[s.gridRule, { top: top + offset }]} />
+              ),
+            )}
+          </View>
+        </View>
+      </ScrollView>
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        {ticks.map(({ top, offset, label }, i) =>
+          top === undefined ? null : (
+            <View key={i} style={[s.gridTick, { top: top + offset - 8 }]}>
+              <Text selectable={false} style={s.axisValue}>
+                {label}
+              </Text>
+            </View>
+          ),
+        )}
+      </View>
+    </View>
+  );
+}
+
 function ForecastColumn({
+  measure,
   temperatures,
   startTime,
   date,
@@ -457,12 +538,15 @@ function ForecastColumn({
   precipMax,
   fallbackPrecipTotal,
   cloudCover,
+  cloudBefore,
+  cloudAfter,
   units,
   ranges,
   rangeIndex,
   min,
   max,
 }: {
+  measure?: MeasurePlot;
   temperatures: (number | null)[];
   startTime: string;
   date?: string;
@@ -473,6 +557,8 @@ function ForecastColumn({
   fallbackPrecipTotal?: number | null;
   precipitation: (PrecipSample | null)[];
   cloudCover: (number | null)[];
+  cloudBefore: number | null;
+  cloudAfter: number | null;
   units: Units;
   ranges: TemperatureRange[];
   rangeIndex: number;
@@ -496,10 +582,7 @@ function ForecastColumn({
   const unit = units === 'fahrenheit' ? 'F' : 'C';
   const clock = (offset: number) =>
     localClock.format(Date.parse(startTime + 'Z') + offset * 60000);
-  const precipAmount = (mm: number) =>
-    units === 'fahrenheit'
-      ? Number((mm / 25.4).toFixed(3)) + ' in'
-      : Number(mm.toFixed(3)) + ' mm';
+  const precipAmount = (mm: number) => formatPrecip(mm, units);
   const totalMm = precipitation.every((sample) => sample !== null)
     ? precipitation.reduce((sum, sample) => sum + sample.amount, 0)
     : fallbackPrecipTotal;
@@ -510,6 +593,36 @@ function ForecastColumn({
       : `Total precipitation: ${total}`;
   const interval = (i: number, duration: number) =>
     `${clock(i * duration)}–${clock((i + 1) * duration)}`;
+  const [active, setActive] = useState<number | null>(null);
+  const [plotTop, setPlotTop] = useState<number | null>(null);
+  const inspecting = active !== null;
+  useEffect(() => {
+    if (!inspecting || typeof window === 'undefined') return;
+    const hide = () => setActive(null);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') hide();
+    };
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    window.addEventListener('blur', hide);
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+      window.removeEventListener('blur', hide);
+      window.removeEventListener('keydown', key);
+    };
+  }, [inspecting]);
+  const slots = precipitation.length;
+  const point = active ?? 0;
+  const bucket = point;
+  const hover = { slots, active };
+  const range = bandRangeAt(ranges, rangeIndex, (point + 0.5) / slots);
+  const rangeTop = temperatureY(range.high, min, max);
+  const cloudSlot = cloudCover.length === 1 ? 0 : bucket;
+  const cloud = cloudCover[cloudSlot];
+  const sample = precipitation[bucket];
+  const temp = temperatures[point];
   const amounts = precipitation.map((sample) =>
     sample
       ? sample.layers
@@ -528,11 +641,9 @@ function ForecastColumn({
         probability={rain}
         periodHours={(precipitation.length * minutes) / 60}
         totalMm={totalMm}
-        last={rangeIndex === ranges.length - 1}
         code={code}
         cover={coverPercent}
         index={rangeIndex}
-        panel={palette.panel}
         precipitation={precipitation}
       />
       <View style={s.forecastPeriod}>
@@ -553,7 +664,14 @@ function ForecastColumn({
           ]}
         />
       </View>
-      <View style={{ width: '100%' }}>
+      <View
+        style={{ width: '100%' }}
+        onLayout={(e) => {
+          const top = e.nativeEvent.layout.y;
+          setPlotTop(top);
+          measure?.('temperature', top);
+        }}
+      >
         <TemperatureBand
           ranges={ranges}
           index={rangeIndex}
@@ -561,123 +679,77 @@ function ForecastColumn({
           max={max}
           units={units}
         />
-        <HoverValues
-          points
-          marker={(i) => {
-            const fraction = i / (temperatures.length - 1);
-            const range = bandRangeAt(ranges, rangeIndex, fraction);
-            const top = temperatureY(range.high, min, max);
-            return (
-              <View
-                pointerEvents="none"
-                style={[
-                  s.temperatureMarker,
-                  {
-                    left: `${fraction * 100}%`,
-                    top,
-                    height: Math.max(
-                      2,
-                      temperatureY(range.low, min, max) - top,
-                    ),
-                  },
-                ]}
-              />
-            );
-          }}
-          values={temperatures.map(
-            (temperature, i) =>
-              `${[date, clock(i * minutes)].filter(Boolean).join(' · ')} · ${temperature == null ? 'Temperature unavailable' : temperature + '°' + unit}\n${date ? 'Day' : 'Hour'} high ${degree(high)}${unit} · low ${degree(low)}${unit}`,
-          )}
+        <SeriesHover
+          {...hover}
+          top={rangeTop}
+          height={Math.max(2, temperatureY(range.low, min, max) - rangeTop)}
+          label={`${[date, clock(point * minutes)].filter(Boolean).join(' · ')} · ${temp == null ? 'Temperature unavailable' : temp + '°' + unit}\n${date ? 'Day' : 'Hour'} high ${degree(high)}${unit} · low ${degree(low)}${unit}`}
         />
       </View>
-      <XStack alignItems="baseline" gap={5}>
-        <Txt size={14} tone={palette.muted}>
-          {degree(low)}
-        </Txt>
-        <Txt size={14} strong>
-          {degree(high)}
-        </Txt>
-      </XStack>
-      <View style={[s.forecastStrip, s.forecastRowSpacing]}>
-        {cloudCover.map((cover, i) => (
-          <View key={i} style={{ flex: 1, backgroundColor: skyShade(cover) }}>
-            <HoverValues
-              values={[
-                `${interval(i, 60)} · Cloud cover ${cover === null ? 'unavailable' : pop(cover)}`,
-              ]}
-            />
-          </View>
-        ))}
+      <View
+        style={[s.cloudPlot, s.forecastRowSpacing]}
+        onLayout={measure && ((e) => measure('cloud', e.nativeEvent.layout.y))}
+      >
+        <CloudCurve
+          samples={cloudCover}
+          before={cloudBefore}
+          after={cloudAfter}
+        />
+        <SeriesHover
+          {...hover}
+          top={0}
+          height={44}
+          label={`Cloud cover · ${cloud == null ? 'unavailable' : pop(cloud)}`}
+        />
       </View>
-      <XStack alignItems="center" gap={3}>
-        <Cloud size={12} color={palette.muted} />
-        <Txt size={13} tone={palette.muted}>
-          {pop(coverPercent)}
-        </Txt>
-        <HoverValues values={[`${coverLabel} · ${pop(coverPercent)}`]} />
-      </XStack>
       <XStack
-        width="92%"
+        width="100%"
+        onLayout={measure && ((e) => measure('precip', e.nativeEvent.layout.y))}
         height={36}
         style={s.forecastRowSpacing}
         alignItems="flex-end"
         borderBottomWidth={1}
         borderColor={palette.line}
-        gap={minutes === 15 ? 2 : 0.5}
       >
         {precipitation.map((sample, i) => (
-          <YStack
+          <View
             key={i}
-            flex={1}
-            height={sample ? (35 * sample.amount) / precipMax : 2}
-            backgroundColor={sample ? 'transparent' : precipColors.Unavailable}
-            flexDirection="column-reverse"
+            style={{ flex: 1, paddingHorizontal: minutes === 15 ? 1 : 0.25 }}
           >
-            {sample?.layers.map((layer) => (
-              <View
-                key={layer.type}
-                style={{
-                  flex: layer.amount / sample.amount,
-                  backgroundColor: precipColors[layer.type],
-                }}
-              />
-            ))}
-          </YStack>
+            <YStack
+              height={sample ? (35 * sample.amount) / precipMax : 2}
+              backgroundColor={
+                sample ? 'transparent' : precipColors.Unavailable
+              }
+              flexDirection="column-reverse"
+            >
+              {sample?.layers.map((layer) => (
+                <View
+                  key={layer.type}
+                  style={{
+                    flex: layer.amount / sample.amount,
+                    backgroundColor: precipColors[layer.type],
+                  }}
+                />
+              ))}
+            </YStack>
+          </View>
         ))}
-        <HoverValues
-          marker={(i) => (
-            <View
-              pointerEvents="none"
-              style={[
-                s.barCursor,
-                { left: `${(100 * (i + 0.5)) / precipitation.length}%` },
-              ]}
-            />
-          )}
-          values={precipitation.map((sample, i) =>
-            [
-              interval(i, minutes),
-              sample
-                ? `Total precipitation: ${precipAmount(sample.amount)}`
-                : 'Precipitation unavailable',
-              ...(sample?.layers.map(
-                (layer) => `${layer.type}: ${precipAmount(layer.amount)}`,
-              ) ?? []),
-            ].join('\n'),
-          )}
+        <SeriesHover
+          {...hover}
+          top={0}
+          height={35}
+          label={[
+            `${interval(bucket, minutes)} · ${sample ? precipAmount(sample.amount) : 'Precipitation unavailable'}`,
+            ...(sample?.layers.map(
+              (layer) => `${layer.type}: ${precipAmount(layer.amount)}`,
+            ) ?? []),
+          ].join('\n')}
         />
       </XStack>
-      <XStack alignItems="center" gap={3}>
-        <Droplet size={12} color={palette.muted} />
-        <Txt size={13} tone={palette.muted}>
-          {pop(rain)} · {total}
-        </Txt>
-        <HoverValues
-          values={[
-            `${minutes === 60 ? 'Maximum hourly chance' : 'Chance'} of precipitation · ${pop(rain)}\n${totalLabel}`,
-          ]}
-        />
-      </XStack>
+      {plotTop !== null && (
+        <HoverSurface {...hover} top={plotTop} onSelect={setActive} />
+      )}
     </View>
   );
 }
@@ -754,74 +826,98 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
     <>
       <Surface>
         <ForecastHeading title="Next 12 hours" onShowLegend={showLegend} />
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={s.chartScroll}
-          contentContainerStyle={s.chartColumns}
+        <ForecastGrid
+          min={hourlyMin}
+          max={hourlyMax}
+          peak={quarterPeak}
+          units={units}
         >
-          {hours.map((time, j) => {
-            const i = start + j;
-            return (
-              <ForecastColumn
-                temperatures={hourlySamples[j]}
-                startTime={time}
-                units={units}
-                key={time + i}
-                label={
-                  j === 0 ? 'Now' : localClock.format(Date.parse(time + 'Z'))
-                }
-                code={hourly.weather_code[i]}
-                precipitation={quarterBars[j]}
-                fallbackPrecipTotal={
-                  hourlyRain.get(Date.parse(time + 'Z') + 3600000)?.amount
-                }
-                precipMax={quarterPeak}
-                cloudCover={[hourly.cloud_cover?.[i] ?? null]}
-                rain={hourly.precipitation_probability[i]}
-                ranges={hourlyRanges}
-                rangeIndex={j}
-                min={hourlyMin}
-                max={hourlyMax}
-              />
-            );
-          })}
-        </ScrollView>
+          {(measure) =>
+            hours.map((time, j) => {
+              const i = start + j;
+              return (
+                <ForecastColumn
+                  temperatures={hourlySamples[j]}
+                  measure={j === 0 ? measure : undefined}
+                  startTime={time}
+                  units={units}
+                  key={time + i}
+                  label={
+                    j === 0 ? 'Now' : localClock.format(Date.parse(time + 'Z'))
+                  }
+                  code={hourly.weather_code[i]}
+                  precipitation={quarterBars[j]}
+                  fallbackPrecipTotal={
+                    hourlyRain.get(Date.parse(time + 'Z') + 3600000)?.amount
+                  }
+                  precipMax={quarterPeak}
+                  cloudCover={[hourly.cloud_cover?.[i] ?? null]}
+                  cloudBefore={
+                    j > 0 ? (hourly.cloud_cover?.[i - 1] ?? null) : null
+                  }
+                  cloudAfter={
+                    j + 1 < hours.length
+                      ? (hourly.cloud_cover?.[i + 1] ?? null)
+                      : null
+                  }
+                  rain={hourly.precipitation_probability[i]}
+                  ranges={hourlyRanges}
+                  rangeIndex={j}
+                  min={hourlyMin}
+                  max={hourlyMax}
+                />
+              );
+            })
+          }
+        </ForecastGrid>
       </Surface>
       <Surface>
         <ForecastHeading title="7-day forecast" onShowLegend={showLegend} />
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={s.chartScroll}
-          contentContainerStyle={s.chartColumns}
+        <ForecastGrid
+          min={weeklyLow}
+          max={weeklyHigh}
+          peak={dailyPeak}
+          units={units}
         >
-          {daily.time.map((day, i) => (
-            <ForecastColumn
-              temperatures={sampleWindow(temperatures, day + 'T00:00', 24, 60)}
-              startTime={day + 'T00:00'}
-              units={units}
-              key={day}
-              label={i === 0 ? 'Today' : shortDay.format(Date.parse(day))}
-              date={shortDate.format(Date.parse(day))}
-              code={daily.weather_code[i]}
-              precipitation={dailyBars[i]}
-              fallbackPrecipTotal={daily.precipitation_sum?.[i]}
-              precipMax={dailyPeak}
-              cloudCover={Array.from(
-                { length: 24 },
-                (_, hour) =>
-                  skyByTime.get(`${day}T${String(hour).padStart(2, '0')}:00`) ??
-                  null,
-              )}
-              rain={daily.precipitation_probability_max[i]}
-              ranges={dailyRanges}
-              rangeIndex={i}
-              min={weeklyLow}
-              max={weeklyHigh}
-            />
-          ))}
-        </ScrollView>
+          {(measure) =>
+            daily.time.map((day, i) => (
+              <ForecastColumn
+                temperatures={sampleWindow(
+                  temperatures,
+                  day + 'T00:00',
+                  24,
+                  60,
+                )}
+                measure={i === 0 ? measure : undefined}
+                startTime={day + 'T00:00'}
+                units={units}
+                key={day}
+                label={i === 0 ? 'Today' : shortDay.format(Date.parse(day))}
+                date={shortDate.format(Date.parse(day))}
+                code={daily.weather_code[i]}
+                precipitation={dailyBars[i]}
+                fallbackPrecipTotal={daily.precipitation_sum?.[i]}
+                precipMax={dailyPeak}
+                cloudBefore={
+                  skyByTime.get(daily.time[i - 1] + 'T23:00') ?? null
+                }
+                cloudAfter={skyByTime.get(daily.time[i + 1] + 'T00:00') ?? null}
+                cloudCover={Array.from(
+                  { length: 24 },
+                  (_, hour) =>
+                    skyByTime.get(
+                      `${day}T${String(hour).padStart(2, '0')}:00`,
+                    ) ?? null,
+                )}
+                rain={daily.precipitation_probability_max[i]}
+                ranges={dailyRanges}
+                rangeIndex={i}
+                min={weeklyLow}
+                max={weeklyHigh}
+              />
+            ))
+          }
+        </ForecastGrid>
       </Surface>
       <ForecastLegend
         units={units}
@@ -1463,8 +1559,38 @@ const s = StyleSheet.create({
   scroll: { alignItems: 'center' },
   pageWidth: { width: '100%', maxWidth: 1292, paddingHorizontal: 16 },
   columns: { gap: 14 },
-  chartScroll: { marginHorizontal: -16 },
-  chartColumns: { flexGrow: 1, flexDirection: 'row', paddingHorizontal: 16 },
+  chartFrame: { marginHorizontal: -16, paddingLeft: 76 },
+  gridTick: {
+    position: 'absolute',
+    left: 16,
+    right: 0,
+    height: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  axisValue: {
+    width: 60,
+    paddingRight: 6,
+    textAlign: 'right',
+    fontSize: 11,
+    lineHeight: 16,
+    color: palette.muted,
+  },
+  chartBody: {
+    flexGrow: 1,
+    flexDirection: 'row',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  gridRule: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    borderTopWidth: 1,
+    borderStyle: 'dotted',
+    borderColor: 'rgba(222,238,248,0.21)',
+  },
+  chartColumns: { flexGrow: 1, flexDirection: 'row', paddingRight: 16 },
   infoButton: {
     minWidth: 36,
     minHeight: 36,
@@ -1489,29 +1615,10 @@ const s = StyleSheet.create({
     borderColor: palette.line,
     backgroundColor: palette.panel,
   },
-  temperatureMarker: {
-    position: 'absolute',
-    width: 2,
-    backgroundColor: palette.fg,
-    transform: [{ translateX: -1 }],
-  },
-  barCursor: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 2,
-    backgroundColor: palette.fg,
-    transform: [{ translateX: -1 }],
-  },
   forecastRowSpacing: { marginTop: 28 },
-  forecastStrip: {
-    flexDirection: 'row',
-    width: '92%',
-    height: 7,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
+  cloudPlot: { flexDirection: 'row', width: '100%', height: 44 },
   rangeColumn: {
+    paddingBottom: 8,
     flexGrow: 1,
     flexBasis: 124,
     minWidth: 124,

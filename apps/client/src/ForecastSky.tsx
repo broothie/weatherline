@@ -1,15 +1,7 @@
 import React, { useId } from 'react';
 import { View, StyleSheet } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
-import Svg, {
-  Circle,
-  Defs,
-  LinearGradient,
-  Path,
-  Pattern,
-  Rect,
-  Stop,
-} from 'react-native-svg';
+import Svg, { Circle, Defs, Path, Pattern, Rect } from 'react-native-svg';
 import { wetCodes, precipColors, type PrecipSample } from './precipitation';
 
 const precipitationFall = {
@@ -20,22 +12,18 @@ export function ForecastSky({
   code,
   cover,
   index,
-  panel,
   precipitation,
   probability,
   periodHours,
   totalMm,
-  last,
 }: {
   code: number;
   cover: number | null;
   index: number;
-  panel: string;
   precipitation: (PrecipSample | null)[];
   probability: number | null;
   periodHours: number;
   totalMm: number | null | undefined;
-  last: boolean;
 }) {
   const id = 'sky' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const reducedMotion = useReducedMotion();
@@ -72,8 +60,6 @@ export function ForecastSky({
       style={[
         StyleSheet.absoluteFill,
         { overflow: 'hidden', backgroundColor: sky },
-        index === 0 && { borderTopLeftRadius: 12, borderBottomLeftRadius: 12 },
-        last && { borderTopRightRadius: 12, borderBottomRightRadius: 12 },
       ]}
     >
       {kind && (
@@ -130,16 +116,6 @@ export function ForecastSky({
           </Svg>
         </Animated.View>
       )}
-      <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
-        <Defs>
-          <LinearGradient id={id + 'fade'} x1="0%" y1="0%" x2="0%" y2="100%">
-            <Stop offset="0" stopColor={panel} stopOpacity={0.22} />
-            <Stop offset="0.4" stopColor={panel} stopOpacity={0.72} />
-            <Stop offset="0.85" stopColor={panel} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${id}fade)`} />
-      </Svg>
     </View>
   );
 }
