@@ -40,7 +40,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, XStack, YStack } from 'tamagui';
 import {
   TemperatureGradient,
-  TemperatureTrace,
+  TemperatureBand,
+  bandRangeAt,
+  type TemperatureRange,
   temperatureY,
 } from '../src/TemperatureGradient';
 import RadarMap from '../src/RadarMap';
@@ -444,9 +446,9 @@ function precipitationSlots(
 }
 
 function ForecastColumn({
+  temperatures,
   startTime,
   date,
-  temperatures,
   label,
   code,
   rain,
@@ -455,27 +457,28 @@ function ForecastColumn({
   fallbackPrecipTotal,
   cloudCover,
   units,
-  low,
-  high,
+  ranges,
+  rangeIndex,
   min,
   max,
 }: {
+  temperatures: (number | null)[];
   startTime: string;
   date?: string;
   label: string;
   code: number;
   rain: number | null;
-  temperatures: (number | null)[];
   precipMax: number;
   fallbackPrecipTotal?: number | null;
   precipitation: (PrecipSample | null)[];
   cloudCover: (number | null)[];
   units: Units;
-  low: number;
-  high: number;
+  ranges: TemperatureRange[];
+  rangeIndex: number;
   min: number;
   max: number;
 }) {
+  const { low, high } = ranges[rangeIndex];
   const name = condition(code);
   const Icon = weatherIcons[name];
   const readings = cloudCover.filter(
@@ -537,8 +540,9 @@ function ForecastColumn({
         />
       </View>
       <View style={{ width: '100%' }}>
-        <TemperatureTrace
-          samples={temperatures}
+        <TemperatureBand
+          ranges={ranges}
+          index={rangeIndex}
           min={min}
           max={max}
           units={units}
@@ -546,24 +550,29 @@ function ForecastColumn({
         <HoverValues
           points
           marker={(i) => {
-            const value = temperatures[i];
-            if (value == null) return null;
+            const fraction = i / (temperatures.length - 1);
+            const range = bandRangeAt(ranges, rangeIndex, fraction);
+            const top = temperatureY(range.high, min, max);
             return (
               <View
                 pointerEvents="none"
                 style={[
-                  s.temperatureDot,
+                  s.temperatureMarker,
                   {
-                    left: `${(100 * i) / (temperatures.length - 1)}%`,
-                    top: temperatureY(value, min, max),
+                    left: `${fraction * 100}%`,
+                    top,
+                    height: Math.max(
+                      2,
+                      temperatureY(range.low, min, max) - top,
+                    ),
                   },
                 ]}
               />
             );
           }}
           values={temperatures.map(
-            (t, i) =>
-              `${clock(i * minutes)} · ${t === null ? 'Temperature unavailable' : t + '°' + unit}`,
+            (temperature, i) =>
+              `${[date, clock(i * minutes)].filter(Boolean).join(' · ')} · ${temperature == null ? 'Temperature unavailable' : temperature + '°' + unit}\n${date ? 'Day' : 'Hour'} high ${degree(high)}${unit} · low ${degree(low)}${unit}`,
           )}
         />
       </View>
@@ -706,11 +715,24 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
   const visibleDays = daily.time
     .map((day, i) => (hours.some((time) => time.startsWith(day)) ? i : -1))
     .filter((i) => i >= 0);
+  const hourlySamples = hours.map((time) =>
+    sampleWindow(quarterTemperatures, time, 4, 15),
+  );
+  const hourlyRanges = hourlySamples.map((samples) => {
+    const readings = samples.filter((t): t is number => t !== null);
+    return { low: Math.min(...readings), high: Math.max(...readings) };
+  });
+  const dailyRanges = daily.time.map((_, i) => ({
+    low: daily.temperature_2m_min[i],
+    high: daily.temperature_2m_max[i],
+  }));
   const hourlyMin = Math.min(
     ...visibleDays.map((i) => daily.temperature_2m_min[i]),
+    ...hourlyRanges.map((range) => range.low),
   );
   const hourlyMax = Math.max(
     ...visibleDays.map((i) => daily.temperature_2m_max[i]),
+    ...hourlyRanges.map((range) => range.high),
   );
   const weeklyLow = Math.min(...daily.temperature_2m_min);
   const weeklyHigh = Math.max(...daily.temperature_2m_max);
@@ -725,14 +747,10 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
         >
           {hours.map((time, j) => {
             const i = start + j;
-            const temps = sampleWindow(quarterTemperatures, time, 4, 15);
-            const readings = temps.filter((t): t is number => t !== null);
-            const low = Math.min(...readings),
-              high = Math.max(...readings);
             return (
               <ForecastColumn
+                temperatures={hourlySamples[j]}
                 startTime={time}
-                temperatures={temps}
                 units={units}
                 key={time + i}
                 label={
@@ -746,10 +764,10 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
                 precipMax={quarterPeak}
                 cloudCover={[hourly.cloud_cover?.[i] ?? null]}
                 rain={hourly.precipitation_probability[i]}
-                low={low}
-                high={high}
-                min={Math.min(hourlyMin, low)}
-                max={Math.max(hourlyMax, high)}
+                ranges={hourlyRanges}
+                rangeIndex={j}
+                min={hourlyMin}
+                max={hourlyMax}
               />
             );
           })}
@@ -764,8 +782,8 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
         >
           {daily.time.map((day, i) => (
             <ForecastColumn
-              startTime={day + 'T00:00'}
               temperatures={sampleWindow(temperatures, day + 'T00:00', 24, 60)}
+              startTime={day + 'T00:00'}
               units={units}
               key={day}
               label={i === 0 ? 'Today' : shortDay.format(Date.parse(day))}
@@ -781,8 +799,8 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
                   null,
               )}
               rain={daily.precipitation_probability_max[i]}
-              low={daily.temperature_2m_min[i]}
-              high={daily.temperature_2m_max[i]}
+              ranges={dailyRanges}
+              rangeIndex={i}
               min={weeklyLow}
               max={weeklyHigh}
             />
@@ -1454,15 +1472,11 @@ const s = StyleSheet.create({
     borderColor: palette.line,
     backgroundColor: palette.panel,
   },
-  temperatureDot: {
+  temperatureMarker: {
     position: 'absolute',
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    borderWidth: 2,
-    borderColor: palette.panel,
+    width: 2,
     backgroundColor: palette.fg,
-    transform: [{ translateX: -4.5 }, { translateY: -4.5 }],
+    transform: [{ translateX: -1 }],
   },
   barCursor: {
     position: 'absolute',

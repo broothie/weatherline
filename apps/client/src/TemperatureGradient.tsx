@@ -1,12 +1,5 @@
 import React, { useId } from 'react';
-import Svg, {
-  Defs,
-  LinearGradient,
-  Rect,
-  Stop,
-  Path,
-  Circle,
-} from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Rect, Stop, Path } from 'react-native-svg';
 import type { Units } from './data';
 
 const stops = [
@@ -108,31 +101,51 @@ export function temperatureY(value: number, min: number, max: number) {
     : 61 - 58 * Math.max(0, Math.min(1, (value - min) / (max - min)));
 }
 
-export function TemperatureTrace({
-  samples,
+export type TemperatureRange = { low: number; high: number };
+
+// Evaluate the same quadratic used by each half of the band.
+export function bandRangeAt(
+  ranges: TemperatureRange[],
+  index: number,
+  fraction: number,
+): TemperatureRange {
+  const current = ranges[index];
+  const adjacent = ranges[index + (fraction < 0.5 ? -1 : 1)] ?? current;
+  const weight = (2 * fraction - 1) ** 2 / 2;
+  return {
+    low: current.low + weight * (adjacent.low - current.low),
+    high: current.high + weight * (adjacent.high - current.high),
+  };
+}
+
+export function TemperatureBand({
+  ranges,
+  index,
   min,
   max,
   units,
 }: {
-  samples: (number | null)[];
+  ranges: TemperatureRange[];
+  index: number;
   min: number;
   max: number;
   units: Units;
 }) {
   const id = 'trace' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const points = samples.map((t, i) =>
-    t === null
-      ? null
-      : {
-          x: (100 * i) / (samples.length - 1),
-          y: temperatureY(t, min, max),
-        },
-  );
-  const path = points
-    .map((point, i) =>
-      point ? `${points[i - 1] ? 'L' : 'M'}${point.x},${point.y}` : '',
-    )
-    .join(' ');
+  // Each column owns half of each adjoining curve. Shared midpoints and
+  // matching tangents keep both edges smooth across column boundaries.
+  function edge(key: keyof TemperatureRange, reverse: boolean) {
+    const current = ranges[index][key];
+    const previous = ranges[index - 1]?.[key] ?? current;
+    const next = ranges[index + 1]?.[key] ?? current;
+    const y = temperatureY(current, min, max);
+    const left = temperatureY((previous + current) / 2, min, max);
+    const right = temperatureY((current + next) / 2, min, max);
+    return reverse
+      ? `L100,${right} Q75,${y} 50,${y} Q25,${y} 0,${left}`
+      : `M0,${left} Q25,${y} 50,${y} Q75,${y} 100,${right}`;
+  }
+  const band = `${edge('high', false)} ${edge('low', true)} Z`;
   return (
     <Svg
       width="100%"
@@ -141,19 +154,7 @@ export function TemperatureTrace({
       preserveAspectRatio="none"
     >
       <TemperaturePaint id={id} low={min} high={max} units={units} />
-      <Path
-        d={path}
-        fill="none"
-        stroke={`url(#${id})`}
-        strokeWidth={3}
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
-      {points.map((p, i) =>
-        p && !points[i - 1] && !points[i + 1] ? (
-          <Circle key={i} cx={p.x} cy={p.y} r={2} fill={`url(#${id})`} />
-        ) : null,
-      )}
+      <Path d={band} fill={`url(#${id})`} fillOpacity={0.72} />
     </Svg>
   );
 }
