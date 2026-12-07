@@ -116,15 +116,18 @@ function Txt({
   size = 15,
   strong = false,
   selectable = false,
+  textAlign,
 }: {
   children: React.ReactNode;
   tone?: string;
   size?: number;
   strong?: boolean;
   selectable?: boolean;
+  textAlign?: 'left';
 }) {
   return (
     <Text
+      textAlign={textAlign}
       selectable={selectable}
       color={tone}
       fontSize={size}
@@ -903,21 +906,30 @@ export default function Home() {
     [results, setResults] = useState<Place[]>([]),
     [searchStatus, setSearchStatus] = useState(''),
     [searching, setSearching] = useState(false);
+  const [fieldWidth, setFieldWidth] = useState(0);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const searchAbort = useRef<AbortController | null>(null);
+  const selectFirst = useRef(false);
   const [dropdownTop, setDropdownTop] = useState(0);
   const dropdownOpen = results.length > 0 || searchStatus !== '';
   function dismissResults() {
+    clearTimeout(searchTimer.current);
+    searchAbort.current?.abort();
+    selectFirst.current = false;
+    setSearching(false);
     setResults([]);
     setSearchStatus('');
   }
   useEffect(() => {
-    if (!dropdownOpen || typeof document === 'undefined') return;
+    if (typeof document === 'undefined') return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') dismissResults();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [dropdownOpen]);
-  const searchAbort = useRef<AbortController | null>(null);
+  }, []);
   const locationRequest = useRef(0);
   const [locating, setLocating] = useState(false),
     [locationStatus, setLocationStatus] = useState('');
@@ -1014,6 +1026,7 @@ export default function Home() {
   }, [playing, slots, nowSlot]);
   useEffect(
     () => () => {
+      clearTimeout(searchTimer.current);
       searchAbort.current?.abort();
       locationRequest.current++;
     },
@@ -1021,14 +1034,23 @@ export default function Home() {
   );
 
   function editSearch(q: string) {
-    searchAbort.current?.abort();
-    setSearching(false);
+    dismissResults();
     setQuery(q);
-    setResults([]);
-    setSearchStatus('');
+    if (q.trim().length >= 2) {
+      searchTimer.current = setTimeout(() => doSearch(q), 300);
+    }
   }
-  function doSearch() {
-    if (query.trim().length < 2) {
+  function submitSearch() {
+    if (results.length) {
+      choose(results[0]);
+      return;
+    }
+    selectFirst.current = true;
+    if (!searching) doSearch(query);
+  }
+  function doSearch(input: string) {
+    clearTimeout(searchTimer.current);
+    if (input.trim().length < 2) {
       setSearchStatus('Enter at least two characters.');
       return;
     }
@@ -1038,9 +1060,13 @@ export default function Home() {
     setResults([]);
     setSearchStatus('');
     setSearching(true);
-    searchPlaces(query.trim(), ac.signal)
+    searchPlaces(input.trim(), ac.signal)
       .then((rows) => {
         if (!ac.signal.aborted) {
+          if (selectFirst.current && rows.length) {
+            choose(rows[0]);
+            return;
+          }
           setResults(rows);
           if (!rows.length) setSearchStatus('No matching places.');
         }
@@ -1061,12 +1087,9 @@ export default function Home() {
     locationRequest.current++;
     setLocating(false);
     setLocationStatus('');
-    searchAbort.current?.abort();
-    setSearching(false);
+    dismissResults();
     setPlace(p);
-    setResults([]);
     setQuery('');
-    setSearchStatus('');
     setSelectedStamp(null);
     setPlaying(false);
   }
@@ -1168,12 +1191,15 @@ export default function Home() {
             }
           >
             <XStack gap={8} alignItems="center">
-              <View style={s.searchField}>
+              <View
+                style={s.searchField}
+                onLayout={(e) => setFieldWidth(e.nativeEvent.layout.width)}
+              >
                 <TextInput
                   accessibilityLabel="Search for a place"
                   value={query}
                   onChangeText={editSearch}
-                  onSubmitEditing={doSearch}
+                  onSubmitEditing={submitSearch}
                   returnKeyType="search"
                   placeholder="Place, address, ZIP, or coordinates"
                   placeholderTextColor={palette.muted}
@@ -1198,15 +1224,18 @@ export default function Home() {
                 </Pressable>
               </View>
               <Action
-                label={searching ? 'Searching…' : 'Search'}
-                onPress={doSearch}
+                label="Search"
+                onPress={() => {
+                  selectFirst.current = false;
+                  doSearch(query);
+                }}
                 disabled={searching}
               />
             </XStack>
           </View>
           {dropdownOpen && (
             <ScrollView
-              style={[s.dropdown, { top: dropdownTop }]}
+              style={[s.dropdown, { top: dropdownTop, width: fieldWidth }]}
               keyboardShouldPersistTaps="handled"
               nestedScrollEnabled
             >
@@ -1227,8 +1256,10 @@ export default function Home() {
                         pressed && { backgroundColor: palette.line },
                       ]}
                     >
-                      <Txt strong>{p.name}</Txt>
-                      <Txt size={13} tone={palette.muted}>
+                      <Txt strong textAlign="left">
+                        {p.name}
+                      </Txt>
+                      <Txt size={13} tone={palette.muted} textAlign="left">
                         {[p.admin1, p.country].filter(Boolean).join(', ')}
                       </Txt>
                     </Pressable>
@@ -1473,7 +1504,6 @@ const s = StyleSheet.create({
   dropdown: {
     position: 'absolute',
     left: 16,
-    right: 16,
     maxHeight: 300,
     zIndex: 3,
     backgroundColor: palette.panel,
@@ -1516,7 +1546,11 @@ const s = StyleSheet.create({
     borderColor: palette.line,
     backgroundColor: palette.panel,
   },
-  result: { paddingHorizontal: 12, paddingVertical: 8 },
+  result: {
+    alignItems: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
   map: {
     height: 330,
     borderRadius: 12,
