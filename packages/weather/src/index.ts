@@ -11,6 +11,7 @@ export type Place = {
   timezone?: string;
 };
 
+export const regionRoute = '/api/v1/region';
 export const forecastRoute = '/api/v1/forecast';
 export const unitsSchema = z.enum(['fahrenheit', 'celsius']);
 export type Units = z.infer<typeof unitsSchema>;
@@ -68,6 +69,7 @@ export const forecastSchema = z.object({
     temperature_2m_min: numbers,
     weather_code: numbers,
     precipitation_probability_max: probabilities,
+    precipitation_sum: z.array(z.number().nullable()).optional(),
   }),
 });
 export type Forecast = z.infer<typeof forecastSchema>;

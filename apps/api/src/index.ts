@@ -1,4 +1,4 @@
-import { forecastRoute, unitsSchema } from '@weatherline/weather';
+import { forecastRoute, regionRoute, unitsSchema } from '@weatherline/weather';
 import { loadForecast } from './providers/open-meteo';
 
 function coordinate(value: string | null, limit: number) {
@@ -11,15 +11,29 @@ function coordinate(value: string | null, limit: number) {
 const headers = { 'Access-Control-Allow-Origin': '*' };
 
 export default {
-  async fetch(request: Request): Promise<Response> {
+  async fetch(
+    request: Request & { cf?: { country?: string | null } },
+  ): Promise<Response> {
     const { pathname, searchParams } = new URL(request.url);
-    if (pathname !== forecastRoute)
+    if (pathname !== forecastRoute && pathname !== regionRoute)
       return new Response('Not found', { status: 404, headers });
     if (request.method !== 'GET') {
       return new Response('Method not allowed', {
         status: 405,
         headers: { ...headers, Allow: 'GET' },
       });
+    }
+    if (pathname === regionRoute) {
+      const country = request.cf?.country;
+      return Response.json(
+        {
+          country:
+            country && /^[A-Z]{2}$/.test(country) && country !== 'XX'
+              ? country
+              : null,
+        },
+        { headers: { ...headers, 'Cache-Control': 'private, no-store' } },
+      );
     }
     const latitude = coordinate(searchParams.get('latitude'), 90);
     const longitude = coordinate(searchParams.get('longitude'), 180);

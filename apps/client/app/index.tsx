@@ -52,6 +52,7 @@ import {
   condition,
   frameTime,
   getForecast,
+  getRegion,
   hasRadar,
   hourlyStart,
   currentPlace,
@@ -62,6 +63,38 @@ import {
   type RadarFrame,
 } from '../src/data';
 import { deviceCoordinates, LocationDenied } from '../src/location';
+
+// Open-Meteo's forecast timestamps are already local to the forecast location.
+const localClock = new Intl.DateTimeFormat(undefined, {
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZone: 'UTC',
+});
+const shortDay = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  timeZone: 'UTC',
+});
+const shortDate = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
+function regionalUnits(country?: string): Units {
+  // Unicode CLDR temperature preferences for weather.
+  return ['BS', 'BZ', 'KY', 'PR', 'PW', 'US'].includes(country ?? '')
+    ? 'fahrenheit'
+    : 'celsius';
+}
+
+function savedUnits(): Units | null {
+  try {
+    const value = globalThis.localStorage?.getItem('weatherline.units');
+    return value === 'fahrenheit' || value === 'celsius' ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 const palette = {
   bg: '#08141c',
@@ -319,7 +352,8 @@ function ForecastLegend({
                 Precipitation · Each segment spans 15 minutes in the hourly
                 forecast or one hour from midnight in the daily forecast. Taller
                 bars mean more precipitation. Stacked colors show its mix in
-                liquid-equivalent millimeters.
+                liquid-equivalent{' '}
+                {units === 'fahrenheit' ? 'inches' : 'millimeters'}.
               </Txt>
               <XStack flexWrap="wrap" gap={10}>
                 {Object.entries(precipColors).map(([name, color]) => (
@@ -406,12 +440,14 @@ function precipitationSlots(
 
 function ForecastColumn({
   startTime,
+  date,
   temperatures,
   label,
   code,
   rain,
   precipitation,
   precipMax,
+  fallbackPrecipTotal,
   cloudCover,
   units,
   low,
@@ -420,11 +456,13 @@ function ForecastColumn({
   max,
 }: {
   startTime: string;
+  date?: string;
   label: string;
   code: number;
   rain: number | null;
   temperatures: (number | null)[];
   precipMax: number;
+  fallbackPrecipTotal?: number | null;
   precipitation: (PrecipSample | null)[];
   cloudCover: (number | null)[];
   units: Units;
@@ -448,28 +486,43 @@ function ForecastColumn({
   const minutes = precipitation.length === 4 ? 15 : 60;
   const unit = units === 'fahrenheit' ? 'F' : 'C';
   const clock = (offset: number) =>
-    new Date(Date.parse(startTime + 'Z') + offset * 60000)
-      .toISOString()
-      .slice(11, 16);
+    localClock.format(Date.parse(startTime + 'Z') + offset * 60000);
+  const precipAmount = (mm: number) =>
+    units === 'fahrenheit'
+      ? Number((mm / 25.4).toFixed(3)) + ' in'
+      : Number(mm.toFixed(3)) + ' mm';
+  const totalMm = precipitation.every((sample) => sample !== null)
+    ? precipitation.reduce((sum, sample) => sum + sample.amount, 0)
+    : fallbackPrecipTotal;
+  const total = totalMm == null ? '—' : precipAmount(totalMm);
+  const totalLabel =
+    totalMm == null
+      ? 'Total precipitation unavailable'
+      : `Total precipitation: ${total}`;
   const interval = (i: number, duration: number) =>
     `${clock(i * duration)}–${clock((i + 1) * duration)}`;
   const amounts = precipitation.map((sample) =>
     sample
       ? sample.layers
-          .map((layer) => `${Number(layer.amount.toFixed(3))} ${layer.type}`)
+          .map((layer) => `${precipAmount(layer.amount)} ${layer.type}`)
           .join(' + ') || '0 Dry'
       : 'unavailable',
   );
-  const precipitationLabel = `Precipitation in millimeters per ${minutes} minutes: ${amounts.join(', ')}`;
+  const precipitationLabel = `Precipitation per ${minutes} minutes: ${amounts.join(', ')}`;
   return (
     <View
       accessible
-      accessibilityLabel={`${label}, ${name}, ${pop(rain)} chance of precipitation, low ${degree(low)}, high ${degree(high)}. ${coverLabel} ${coverPercent === null ? 'unavailable' : pop(coverPercent)}. ${precipitationLabel}. Hourly cloud cover: ${cloudCover.map((value) => (value === null ? 'unavailable' : value + '%')).join(', ')}`}
+      accessibilityLabel={`${[label, date].filter(Boolean).join(', ')}, ${name}, ${pop(rain)} chance of precipitation. ${totalLabel}, low ${degree(low)}, high ${degree(high)}. ${coverLabel} ${coverPercent === null ? 'unavailable' : pop(coverPercent)}. ${precipitationLabel}. Hourly cloud cover: ${cloudCover.map((value) => (value === null ? 'unavailable' : value + '%')).join(', ')}`}
       style={s.rangeColumn}
     >
       <Txt size={14} strong>
         {label}
       </Txt>
+      {date && (
+        <Txt size={12} tone={palette.muted}>
+          {date}
+        </Txt>
+      )}
       <View>
         <Icon size={20} color={palette.accent} />
         <HoverValues
@@ -577,11 +630,10 @@ function ForecastColumn({
             [
               interval(i, minutes),
               sample
-                ? `Total precipitation: ${sample.amount} mm`
+                ? `Total precipitation: ${precipAmount(sample.amount)}`
                 : 'Precipitation unavailable',
               ...(sample?.layers.map(
-                (layer) =>
-                  `${layer.type}: ${Number(layer.amount.toFixed(3))} mm`,
+                (layer) => `${layer.type}: ${precipAmount(layer.amount)}`,
               ) ?? []),
             ].join('\n'),
           )}
@@ -590,11 +642,11 @@ function ForecastColumn({
       <XStack alignItems="center" gap={3}>
         <Droplet size={12} color={palette.muted} />
         <Txt size={13} tone={palette.muted}>
-          {pop(rain)}
+          {pop(rain)} · {total}
         </Txt>
         <HoverValues
           values={[
-            `${minutes === 60 ? 'Maximum hourly chance' : 'Chance'} of precipitation · ${pop(rain)}`,
+            `${minutes === 60 ? 'Maximum hourly chance' : 'Chance'} of precipitation · ${pop(rain)}\n${totalLabel}`,
           ]}
         />
       </XStack>
@@ -668,7 +720,6 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
         >
           {hours.map((time, j) => {
             const i = start + j;
-            const hour = Number(time.slice(11, 13));
             const temps = sampleWindow(quarterTemperatures, time, 4, 15);
             const readings = temps.filter((t): t is number => t !== null);
             const low = Math.min(...readings),
@@ -680,12 +731,13 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
                 units={units}
                 key={time + i}
                 label={
-                  j === 0
-                    ? 'Now'
-                    : (hour % 12 || 12) + (hour >= 12 ? ' PM' : ' AM')
+                  j === 0 ? 'Now' : localClock.format(Date.parse(time + 'Z'))
                 }
                 code={hourly.weather_code[i]}
                 precipitation={quarterBars[j]}
+                fallbackPrecipTotal={
+                  hourlyRain.get(Date.parse(time + 'Z') + 3600000)?.amount
+                }
                 precipMax={quarterPeak}
                 cloudCover={[hourly.cloud_cover?.[i] ?? null]}
                 rain={hourly.precipitation_probability[i]}
@@ -711,16 +763,11 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
               temperatures={sampleWindow(temperatures, day + 'T00:00', 24, 60)}
               units={units}
               key={day}
-              label={
-                i === 0
-                  ? 'Today'
-                  : new Intl.DateTimeFormat('en-US', {
-                      weekday: 'short',
-                      timeZone: 'UTC',
-                    }).format(new Date(day + 'T12:00:00Z'))
-              }
+              label={i === 0 ? 'Today' : shortDay.format(Date.parse(day))}
+              date={shortDate.format(Date.parse(day))}
               code={daily.weather_code[i]}
               precipitation={dailyBars[i]}
+              fallbackPrecipTotal={daily.precipitation_sum?.[i]}
               precipMax={dailyPeak}
               cloudCover={Array.from(
                 { length: 24 },
@@ -760,17 +807,16 @@ function RadarTimeline({
   const [width, setWidth] = useState(0);
   const clock = React.useMemo(
     () =>
-      new Intl.DateTimeFormat('en-US', {
+      new Intl.DateTimeFormat(undefined, {
         hour: 'numeric',
         minute: '2-digit',
-        hour12: true,
         timeZone: tz,
       }),
     [tz],
   );
   const stride = Math.max(
     1,
-    Math.ceil((slots.length * 42) / Math.max(1, width)),
+    Math.ceil((slots.length * 62) / Math.max(1, width)),
   );
   return (
     <View
@@ -783,7 +829,7 @@ function RadarTimeline({
         const active = time === selected;
         const color = isNow ? palette.fg : '#efc58e';
         const showLabel = i % stride === 0;
-        const label = isNow ? 'Now' : clock.format(time).split(/\s/)[0];
+        const label = isNow ? 'Now' : clock.format(time);
         return (
           <Pressable
             key={time}
@@ -824,7 +870,35 @@ function RadarTimeline({
 export default function Home() {
   const wide = useWindowDimensions().width >= 940;
   const [place, setPlace] = useState<Place>(BEND),
-    [units, setUnits] = useState<Units>('fahrenheit');
+    [chosenUnits, setChosenUnits] = useState<Units | null>(savedUnits);
+  const [detectedUnits, setDetectedUnits] = useState(() => {
+    const locale = Intl.DateTimeFormat().resolvedOptions().locale;
+    const region = locale
+      .split('-')
+      .slice(1)
+      .find((part) => /^[A-Z]{2}$/.test(part));
+    return regionalUnits(region);
+  });
+  const units = chosenUnits ?? detectedUnits;
+  useEffect(() => {
+    if (chosenUnits) return;
+    const ac = new AbortController();
+    getRegion(ac.signal)
+      .then(({ country }) => {
+        if (country && !ac.signal.aborted)
+          setDetectedUnits(regionalUnits(country));
+      })
+      .catch(() => {});
+    return () => ac.abort();
+  }, [chosenUnits]);
+  function setUnits(value: Units) {
+    setChosenUnits(value);
+    try {
+      globalThis.localStorage?.setItem('weatherline.units', value);
+    } catch {
+      /* Storage can be disabled. */
+    }
+  }
   const [query, setQuery] = useState(''),
     [results, setResults] = useState<Place[]>([]),
     [searchStatus, setSearchStatus] = useState(''),
@@ -1065,14 +1139,14 @@ export default function Home() {
             </XStack>
             <XStack gap={6}>
               <Action
-                label="°F"
-                accessibilityLabel="Fahrenheit"
+                label="Imperial"
+                accessibilityLabel="Imperial units"
                 selected={units === 'fahrenheit'}
                 onPress={() => setUnits('fahrenheit')}
               />
               <Action
-                label="°C"
-                accessibilityLabel="Celsius"
+                label="Metric"
+                accessibilityLabel="Metric units"
                 selected={units === 'celsius'}
                 onPress={() => setUnits('celsius')}
               />
@@ -1372,8 +1446,8 @@ const s = StyleSheet.create({
   },
   rangeColumn: {
     flexGrow: 1,
-    flexBasis: 76,
-    minWidth: 76,
+    flexBasis: 124,
+    minWidth: 124,
     alignItems: 'center',
     gap: 4,
   },
@@ -1457,7 +1531,7 @@ const s = StyleSheet.create({
     top: 27,
     left: 0,
     fontSize: 11,
-    width: 40,
+    width: 60,
   },
   lastTickLabel: { left: 'auto', right: 0, textAlign: 'right' },
   tickBar: { height: 6, borderRadius: 4 },

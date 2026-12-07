@@ -22,7 +22,7 @@ export async function loadForecast(
     hourly:
       'temperature_2m,weather_code,precipitation_probability,precipitation,cloud_cover,rain,showers,snowfall',
     daily:
-      'temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max',
+      'temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,precipitation_sum',
   });
   const response = await fetch(
     'https://api.open-meteo.com/v1/forecast?' + query,

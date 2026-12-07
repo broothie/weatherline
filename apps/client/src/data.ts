@@ -1,4 +1,5 @@
 import {
+  regionRoute,
   forecastPath,
   forecastSchema,
   type Forecast,
@@ -107,16 +108,21 @@ export async function searchPlaces(input: string, signal?: AbortSignal) {
   }
   return searchMap(name, signal);
 }
+function apiUrl(path: string) {
+  const origin =
+    process.env.EXPO_PUBLIC_API_ORIGIN ??
+    (__DEV__ ? 'http://localhost:8787' : '');
+  return origin.replace(/\/$/, '') + path;
+}
+export function getRegion(signal: AbortSignal) {
+  return json<{ country: string | null }>(apiUrl(regionRoute), signal);
+}
 export async function getForecast(
   place: Place,
   units: Units,
   signal?: AbortSignal,
 ) {
-  const origin =
-    process.env.EXPO_PUBLIC_API_ORIGIN ??
-    (__DEV__ ? 'http://localhost:8787' : '');
-  const path = forecastPath(place, units);
-  const data = await json<unknown>(origin.replace(/\/$/, '') + path, signal);
+  const data = await json<unknown>(apiUrl(forecastPath(place, units)), signal);
   return forecastSchema.parse(data);
 }
 export const BASEMAP = 'https://tiles.openfreemap.org/styles/positron';
@@ -166,7 +172,7 @@ export function currentPlace(latitude: number, longitude: number): Place {
   return { id: -1, name: 'Current location', latitude, longitude };
 }
 export function frameTime(frame: number, tz?: string) {
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(undefined, {
     hour: 'numeric',
     minute: '2-digit',
     timeZoneName: 'short',

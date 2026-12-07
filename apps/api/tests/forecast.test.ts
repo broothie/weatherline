@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { forecastPath } from '@weatherline/weather';
+import { forecastPath, regionRoute } from '@weatherline/weather';
 import api from '../src/index';
 
 test('rejects invalid coordinates before contacting the provider', async () => {
@@ -53,4 +53,20 @@ test('serves the shared forecast contract and handles provider failures', async 
   assert.deepEqual(await response.json(), forecast);
   provider.mock.mockImplementation(async () => Response.json({}));
   assert.equal((await api.fetch(request)).status, 502);
+});
+
+test('returns an uncached country hint or null when IP location is unknown', async () => {
+  for (const country of ['CA', 'XX', 'T1', undefined]) {
+    const request = Object.assign(
+      new Request('https://example.test' + regionRoute),
+      {
+        cf: { country },
+      },
+    );
+    const response = await api.fetch(request);
+    assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+    assert.deepEqual(await response.json(), {
+      country: country === 'CA' ? 'CA' : null,
+    });
+  }
 });

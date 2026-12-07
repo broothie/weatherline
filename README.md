@@ -30,3 +30,7 @@ Use `npm run android` or `npm run ios` with the appropriate native toolchain. Na
 - [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/GIS/model.phtml) serves NOAA HRRR simulated reflectivity tiles for the radar forecast.
 - [OpenFreeMap](https://openfreemap.org/) map styling and hosted tiles; © OpenStreetMap contributors. Preserve attribution when changing basemaps.
 - No app account or ads. Use my location is optional, foreground-only, and requires browser or OS permission. The forecast API forwards approximate coordinates to Open-Meteo. The client requests radar forecast tiles from Iowa State. The hosted private Site uses ChatGPT sign-in. No warning feed, push alerts, nowcast, or offline coverage in this version.
+
+## TODO
+
+- [ ] Expand coverage outside the U.S., including radar forecasts for non-US locations.
