@@ -886,16 +886,17 @@ export default function Home() {
   });
   const units = chosenUnits ?? detectedUnits;
   useEffect(() => {
-    if (chosenUnits) return;
     const ac = new AbortController();
     getRegion(ac.signal)
-      .then(({ country }) => {
-        if (country && !ac.signal.aborted)
-          setDetectedUnits(regionalUnits(country));
+      .then(({ country, place: estimate }) => {
+        if (ac.signal.aborted) return;
+        if (country) setDetectedUnits(regionalUnits(country));
+        if (estimate)
+          setPlace((current) => (current === BEND ? estimate : current));
       })
       .catch(() => {});
     return () => ac.abort();
-  }, [chosenUnits]);
+  }, []);
   function setUnits(value: Units) {
     setChosenUnits(value);
     try {

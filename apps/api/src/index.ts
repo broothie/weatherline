@@ -12,7 +12,14 @@ const headers = { 'Access-Control-Allow-Origin': '*' };
 
 export default {
   async fetch(
-    request: Request & { cf?: { country?: string | null } },
+    request: Request & {
+      cf?: Partial<
+        Record<
+          'country' | 'latitude' | 'longitude' | 'city' | 'region',
+          string | null
+        >
+      >;
+    },
   ): Promise<Response> {
     const { pathname, searchParams } = new URL(request.url);
     if (pathname !== forecastRoute && pathname !== regionRoute)
@@ -24,9 +31,22 @@ export default {
       });
     }
     if (pathname === regionRoute) {
-      const country = request.cf?.country;
+      const cf = request.cf;
+      const country = cf?.country;
+      const latitude = coordinate(cf?.latitude ?? null, 90);
+      const longitude = coordinate(cf?.longitude ?? null, 180);
       return Response.json(
         {
+          place:
+            latitude !== null && longitude !== null
+              ? {
+                  id: -3,
+                  name: cf?.city ? `Near ${cf.city}` : 'Approximate location',
+                  latitude: Number(latitude.toFixed(2)),
+                  longitude: Number(longitude.toFixed(2)),
+                  admin1: cf?.region ?? undefined,
+                }
+              : null,
           country:
             country && /^[A-Z]{2}$/.test(country) && country !== 'XX'
               ? country

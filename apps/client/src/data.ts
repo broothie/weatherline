@@ -115,7 +115,10 @@ function apiUrl(path: string) {
   return origin.replace(/\/$/, '') + path;
 }
 export function getRegion(signal: AbortSignal) {
-  return json<{ country: string | null }>(apiUrl(regionRoute), signal);
+  return json<{ country: string | null; place?: Place | null }>(
+    apiUrl(regionRoute),
+    signal,
+  );
 }
 export async function getForecast(
   place: Place,

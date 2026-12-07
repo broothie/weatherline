@@ -67,6 +67,28 @@ test('returns an uncached country hint or null when IP location is unknown', asy
     assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
     assert.deepEqual(await response.json(), {
       country: country === 'CA' ? 'CA' : null,
+      place: null,
     });
   }
+});
+
+test('returns an approximate starting place from edge coordinates', async () => {
+  const request = Object.assign(
+    new Request('https://example.test' + regionRoute),
+    {
+      cf: {
+        city: 'London',
+        country: 'GB',
+        latitude: '51.5074',
+        longitude: '-0.1278',
+      },
+    },
+  );
+  const { place } = await (await api.fetch(request)).json();
+  assert.deepEqual(place, {
+    id: -3,
+    name: 'Near London',
+    latitude: 51.51,
+    longitude: -0.13,
+  });
 });
