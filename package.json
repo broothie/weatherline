@@ -14,6 +14,18 @@
     "api": "npm run --workspace @weatherline/api dev --",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
-    "build": "npm run build:web && npm run build --workspace @weatherline/api"
+    "build": "npm run build:web && npm run build --workspace @weatherline/api",
+    "format": "prettier --write \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}\"",
+    "prepare": "husky",
+    "format:staged": "lint-staged"
+  },
+  "devDependencies": {
+    "husky": "9.1.7",
+    "lint-staged": "17.7.0",
+    "prettier": "3.10.2"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}": "prettier --write"
   }
 }

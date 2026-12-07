@@ -1,1 +1,1 @@
-export {default} from './RadarMap.web';
+export { default } from './RadarMap.web';

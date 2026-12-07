@@ -1,12 +1,24 @@
 import { z } from 'zod';
 
-export type Place = { id:number; name:string; latitude:number; longitude:number; admin1?:string; country?:string; country_code?:string; timezone?:string };
+export type Place = {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  admin1?: string;
+  country?: string;
+  country_code?: string;
+  timezone?: string;
+};
 
 export const forecastRoute = '/api/v1/forecast';
 export const unitsSchema = z.enum(['fahrenheit', 'celsius']);
 export type Units = z.infer<typeof unitsSchema>;
 
-export function forecastPath(place: Pick<Place, 'latitude' | 'longitude'>, units: Units) {
+export function forecastPath(
+  place: Pick<Place, 'latitude' | 'longitude'>,
+  units: Units,
+) {
   const query = new URLSearchParams({
     latitude: String(place.latitude),
     longitude: String(place.longitude),

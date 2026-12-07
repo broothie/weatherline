@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+coverage/
+.expo/
+.cloudflare/
+.wrangler/
+web-build/
+apps/client/ios/
+apps/client/android/
+expo-env.d.ts
+package-lock.json

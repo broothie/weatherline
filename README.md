@@ -11,6 +11,10 @@ Radar-first weather for web, built with Expo Router, React Native Web, Tamagui a
 
 Use Node 24.22 or later in the 24.x series and npm. Run `npm ci` at the repository root. Start `npm run api` in one terminal and `npm run web` in another. The browser uses the local Worker on port 8787. Run `npm test` and `npm run typecheck` from the root.
 
+## Formatting
+
+Run `npm run format` from the repository root to format TypeScript, TSX, and JavaScript across all workspaces. Use `npm run format:check` for a read-only check. A normal `npm ci` installs the pre-commit hook, which formats staged files and preserves unstaged edits. In VS Code, install the workspace-recommended Prettier extension to format on save.
+
 ## Web builds
 
 Run `npm run build` to export the web client and bundle it with the Worker. Cloudflare serves the SPA and routes `/api/*` to the Worker on the same origin. The Cloudflare build output is under `apps/api/.cloudflare/output/`.

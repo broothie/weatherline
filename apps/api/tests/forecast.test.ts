@@ -5,7 +5,12 @@ import api from '../src/index';
 
 test('rejects invalid coordinates before contacting the provider', async () => {
   for (const latitude of ['', 'bad', '91']) {
-    const response = await api.fetch(new Request('https://example.test/api/v1/forecast?longitude=0&units=celsius&latitude=' + latitude));
+    const response = await api.fetch(
+      new Request(
+        'https://example.test/api/v1/forecast?longitude=0&units=celsius&latitude=' +
+          latitude,
+      ),
+    );
     assert.equal(response.status, 400);
   }
 });
@@ -13,15 +18,36 @@ test('rejects invalid coordinates before contacting the provider', async () => {
 test('serves the shared forecast contract and handles provider failures', async (t) => {
   const forecast = {
     timezone: 'UTC',
-    current: { time: '2026-12-06T12:00', temperature_2m: 8, apparent_temperature: 7, relative_humidity_2m: 80, weather_code: 3, wind_speed_10m: 12 },
-    hourly: { time: ['2026-12-06T12:00'], temperature_2m: [8], weather_code: [3], precipitation_probability: [null] },
-    daily: { time: ['2026-12-06'], temperature_2m_max: [9], temperature_2m_min: [3], weather_code: [3], precipitation_probability_max: [20] },
+    current: {
+      time: '2026-12-06T12:00',
+      temperature_2m: 8,
+      apparent_temperature: 7,
+      relative_humidity_2m: 80,
+      weather_code: 3,
+      wind_speed_10m: 12,
+    },
+    hourly: {
+      time: ['2026-12-06T12:00'],
+      temperature_2m: [8],
+      weather_code: [3],
+      precipitation_probability: [null],
+    },
+    daily: {
+      time: ['2026-12-06'],
+      temperature_2m_max: [9],
+      temperature_2m_min: [3],
+      weather_code: [3],
+      precipitation_probability_max: [20],
+    },
   };
   const provider = t.mock.method(globalThis, 'fetch', async (url: string) => {
     assert.equal(new URL(url).searchParams.get('wind_speed_unit'), 'kmh');
     return Response.json(forecast);
   });
-  const request = new Request('https://example.test' + forecastPath({ latitude: 0, longitude: 0 }, 'celsius'));
+  const request = new Request(
+    'https://example.test' +
+      forecastPath({ latitude: 0, longitude: 0 }, 'celsius'),
+  );
   const response = await api.fetch(request);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), forecast);

@@ -1,66 +1,115 @@
-import { forecastPath, forecastSchema, type Forecast, type Place, type Units, type RadarFrame } from '@weatherline/weather';
+import {
+  forecastPath,
+  forecastSchema,
+  type Forecast,
+  type Place,
+  type Units,
+  type RadarFrame,
+} from '@weatherline/weather';
 export { hasRadar } from '@weatherline/weather';
 export type { Forecast, Place, Units, RadarFrame } from '@weatherline/weather';
-export const BEND:Place = {id:5713587,name:'Bend',admin1:'Oregon',country:'United States',country_code:'US',latitude:44.0582,longitude:-121.3153,timezone:'America/Los_Angeles'};
-async function json<T>(url:string,signal?:AbortSignal):Promise<T>{
- const result=await fetch(url,{signal}); if(!result.ok) throw new Error('Request failed ('+result.status+')'); return result.json();
+export const BEND: Place = {
+  id: 5713587,
+  name: 'Bend',
+  admin1: 'Oregon',
+  country: 'United States',
+  country_code: 'US',
+  latitude: 44.0582,
+  longitude: -121.3153,
+  timezone: 'America/Los_Angeles',
+};
+async function json<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const result = await fetch(url, { signal });
+  if (!result.ok) throw new Error('Request failed (' + result.status + ')');
+  return result.json();
 }
-export async function searchPlaces(name:string,signal?:AbortSignal){
- const p=await json<{results?:Place[]}>('https://geocoding-api.open-meteo.com/v1/search?'+new URLSearchParams({name,count:'6',language:'en',format:'json'}),signal);
- return p.results??[];
+export async function searchPlaces(name: string, signal?: AbortSignal) {
+  const p = await json<{ results?: Place[] }>(
+    'https://geocoding-api.open-meteo.com/v1/search?' +
+      new URLSearchParams({ name, count: '6', language: 'en', format: 'json' }),
+    signal,
+  );
+  return p.results ?? [];
 }
-export async function getForecast(place: Place, units: Units, signal?: AbortSignal) {
- const origin = process.env.EXPO_PUBLIC_API_ORIGIN ?? (__DEV__ ? 'http://localhost:8787' : '');
- const path = forecastPath(place, units);
- const data = await json<unknown>(origin.replace(/\/$/, '') + path, signal);
- return forecastSchema.parse(data);
+export async function getForecast(
+  place: Place,
+  units: Units,
+  signal?: AbortSignal,
+) {
+  const origin =
+    process.env.EXPO_PUBLIC_API_ORIGIN ??
+    (__DEV__ ? 'http://localhost:8787' : '');
+  const path = forecastPath(place, units);
+  const data = await json<unknown>(origin.replace(/\/$/, '') + path, signal);
+  return forecastSchema.parse(data);
 }
-export const BASEMAP='https://tiles.openfreemap.org/styles/positron';
-export const RADAR_CREDIT='Forecast: NOAA HRRR via Iowa Environmental Mesonet';
+export const BASEMAP = 'https://tiles.openfreemap.org/styles/positron';
+export const RADAR_CREDIT =
+  'Forecast: NOAA HRRR via Iowa Environmental Mesonet';
 const IEM = 'https://mesonet.agron.iastate.edu';
 const MINUTE = 60_000;
 
 export async function getForecastRun(signal: AbortSignal) {
- const metadata = await json<{ model_init_utc: string }>(IEM + '/data/gis/images/4326/hrrr/refd_1080.json', signal);
- const run = Date.parse(metadata.model_init_utc);
- if (!Number.isFinite(run) || run > Date.now()) throw new Error('Invalid HRRR initialization');
- return run;
+  const metadata = await json<{ model_init_utc: string }>(
+    IEM + '/data/gis/images/4326/hrrr/refd_1080.json',
+    signal,
+  );
+  const run = Date.parse(metadata.model_init_utc);
+  if (!Number.isFinite(run) || run > Date.now())
+    throw new Error('Invalid HRRR initialization');
+  return run;
 }
 
 export function radarTimeline(run: number | null, now: number): RadarFrame[] {
- const step = 15 * MINUTE;
- const current = Math.floor(now / step) * step;
- if (run === null || current < run) return [];
- const end = Math.min(current + 120 * MINUTE, run + 1080 * MINUTE);
- const frames: RadarFrame[] = [];
- for (let stamp = current; stamp <= end; stamp += step) frames.push({stamp, run});
- return frames;
+  const step = 15 * MINUTE;
+  const current = Math.floor(now / step) * step;
+  if (run === null || current < run) return [];
+  const end = Math.min(current + 120 * MINUTE, run + 1080 * MINUTE);
+  const frames: RadarFrame[] = [];
+  for (let stamp = current; stamp <= end; stamp += step)
+    frames.push({ stamp, run });
+  return frames;
 }
 
 export function radarTiles(frame: RadarFrame) {
- const run = new Date(frame.run).toISOString().replace(/[-:T]/g, '').slice(0, 12);
- const lead = String((frame.stamp - frame.run) / MINUTE).padStart(4, '0');
- return IEM + '/cache/tile.py/1.0.0/hrrr::REFD-F' + lead + '-' + run + '/{z}/{x}/{y}.png';
+  const run = new Date(frame.run)
+    .toISOString()
+    .replace(/[-:T]/g, '')
+    .slice(0, 12);
+  const lead = String((frame.stamp - frame.run) / MINUTE).padStart(4, '0');
+  return (
+    IEM +
+    '/cache/tile.py/1.0.0/hrrr::REFD-F' +
+    lead +
+    '-' +
+    run +
+    '/{z}/{x}/{y}.png'
+  );
 }
-export function currentPlace(latitude:number,longitude:number):Place{
- return {id:-1,name:'Current location',latitude,longitude};
+export function currentPlace(latitude: number, longitude: number): Place {
+  return { id: -1, name: 'Current location', latitude, longitude };
 }
-export function frameTime(frame:number,tz?:string){
- return new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZoneName:'short',timeZone:tz||'UTC'}).format(frame);
+export function frameTime(frame: number, tz?: string) {
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+    timeZone: tz || 'UTC',
+  }).format(frame);
 }
-export function hourlyStart(data:Forecast){
- const hour=data.current.time.slice(0,13);
- const found=data.hourly.time.findIndex(t=>t.slice(0,13)>=hour);
- return found<0?0:found;
+export function hourlyStart(data: Forecast) {
+  const hour = data.current.time.slice(0, 13);
+  const found = data.hourly.time.findIndex((t) => t.slice(0, 13) >= hour);
+  return found < 0 ? 0 : found;
 }
-export function condition(code:number):[string,string]{
- if(code===0)return ['Clear','☀'];
- if(code===1||code===2)return ['Partly cloudy','⛅'];
- if(code===3)return ['Overcast','☁'];
- if(code===45||code===48)return ['Fog','≋'];
- if([71,73,75,77,85,86].includes(code))return ['Snow','❄'];
- if(code>=95)return ['Thunderstorms','⚡'];
- if([56,57,66,67].includes(code))return ['Freezing rain','◈'];
- if(code>=51)return ['Rain','☂'];
- return ['Unknown','—'];
+export function condition(code: number): [string, string] {
+  if (code === 0) return ['Clear', '☀'];
+  if (code === 1 || code === 2) return ['Partly cloudy', '⛅'];
+  if (code === 3) return ['Overcast', '☁'];
+  if (code === 45 || code === 48) return ['Fog', '≋'];
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return ['Snow', '❄'];
+  if (code >= 95) return ['Thunderstorms', '⚡'];
+  if ([56, 57, 66, 67].includes(code)) return ['Freezing rain', '◈'];
+  if (code >= 51) return ['Rain', '☂'];
+  return ['Unknown', '—'];
 }
