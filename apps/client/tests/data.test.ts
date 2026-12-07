@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BEND,
+  DEFAULT_PLACE,
   radarTimeline,
   condition,
   currentPlace,
@@ -11,8 +11,8 @@ import {
   type Forecast,
 } from '../src/data';
 
-test('forecast radar coverage includes Bend', () => {
-  assert.equal(hasRadar(BEND), true);
+test('forecast radar coverage includes Seattle', () => {
+  assert.equal(hasRadar(DEFAULT_PLACE), true);
   assert.equal(hasRadar(currentPlace(20.88, -156.45)), false);
   assert.equal(hasRadar(currentPlace(61.22, -149.9)), false);
   assert.equal(hasRadar(currentPlace(35.68, 139.76)), false);

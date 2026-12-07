@@ -9,14 +9,14 @@ import {
 } from '@weatherline/weather';
 export { hasRadar } from '@weatherline/weather';
 export type { Forecast, Place, Units, RadarFrame } from '@weatherline/weather';
-export const BEND: Place = {
-  id: 5713587,
-  name: 'Bend',
-  admin1: 'Oregon',
+export const DEFAULT_PLACE: Place = {
+  id: 5809844,
+  name: 'Seattle',
+  admin1: 'Washington',
   country: 'United States',
   country_code: 'US',
-  latitude: 44.0582,
-  longitude: -121.3153,
+  latitude: 47.6062,
+  longitude: -122.3321,
   timezone: 'America/Los_Angeles',
 };
 async function json<T>(url: string, signal?: AbortSignal): Promise<T> {

@@ -1,5 +1,5 @@
 # Weatherline
-Radar-first weather for web, built with Expo Router, React Native Web, Tamagui and Tailwind via NativeWind. The initial forecast uses an approximate IP location from Cloudflare when available and falls back to Bend. You can search for cities worldwide or use the location button for a device-based position. Across the contiguous U.S., the timeline starts at the current forecast frame and advances two hours in 15-minute steps. Use official warnings for weather safety decisions.
+Radar-first weather for web, built with Expo Router, React Native Web, Tamagui and Tailwind via NativeWind. The initial forecast uses an approximate IP location from Cloudflare when available and falls back to Seattle. You can search for cities worldwide or use the location button for a device-based position. Across the contiguous U.S., the timeline starts at the current forecast frame and advances two hours in 15-minute steps. Use official warnings for weather safety decisions.
 
 ## Workspace layout
 

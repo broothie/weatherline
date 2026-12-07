@@ -45,7 +45,7 @@ import {
 } from '../src/TemperatureGradient';
 import RadarMap from '../src/RadarMap';
 import {
-  BEND,
+  DEFAULT_PLACE,
   Place,
   Forecast,
   Units,
@@ -874,7 +874,7 @@ function RadarTimeline({
 
 export default function Home() {
   const wide = useWindowDimensions().width >= 940;
-  const [place, setPlace] = useState<Place>(BEND),
+  const [place, setPlace] = useState<Place>(DEFAULT_PLACE),
     [chosenUnits, setChosenUnits] = useState<Units | null>(savedUnits);
   const [detectedUnits, setDetectedUnits] = useState(() => {
     const locale = Intl.DateTimeFormat().resolvedOptions().locale;
@@ -892,7 +892,9 @@ export default function Home() {
         if (ac.signal.aborted) return;
         if (country) setDetectedUnits(regionalUnits(country));
         if (estimate)
-          setPlace((current) => (current === BEND ? estimate : current));
+          setPlace((current) =>
+            current === DEFAULT_PLACE ? estimate : current,
+          );
       })
       .catch(() => {});
     return () => ac.abort();
