@@ -1,5 +1,12 @@
 import React, { useId } from 'react';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import Svg, {
+  Defs,
+  LinearGradient,
+  Rect,
+  Stop,
+  Path,
+  Circle,
+} from 'react-native-svg';
 import type { Units } from './data';
 
 const stops = [
@@ -30,47 +37,120 @@ function colorAt(celsius: number) {
   return stops[stops.length - 1][1];
 }
 
-export function TemperatureGradient({
+function TemperaturePaint({
+  id,
   low,
   high,
   units,
   horizontal = false,
 }: {
+  id: string;
   low: number;
   high: number;
   units: Units;
   horizontal?: boolean;
 }) {
-  const id = 'temp' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const toCelsius = (value: number) =>
     units === 'fahrenheit' ? ((value - 32) * 5) / 9 : value;
   const min = toCelsius(low),
     max = toCelsius(high);
   return (
-    <Svg width="100%" height="100%">
-      <Defs>
-        <LinearGradient
-          id={id}
-          x1="0%"
-          y1="100%"
-          x2={horizontal ? '100%' : '0%'}
-          y2={horizontal ? '100%' : '0%'}
-        >
-          {[
-            { offset: 0, color: colorAt(min) },
-            ...stops
-              .filter(([t]) => t > min && t < max)
-              .map(([t, color]) => ({
-                offset: (t - min) / (max - min),
-                color,
-              })),
-            { offset: 1, color: colorAt(max) },
-          ].map(({ offset, color }) => (
-            <Stop key={offset} offset={offset} stopColor={color} />
-          ))}
-        </LinearGradient>
-      </Defs>
-      <Rect width="100%" height="100%" fill={`url(#${id})`} />
+    <Defs>
+      <LinearGradient
+        id={id}
+        gradientUnits="userSpaceOnUse"
+        x1={0}
+        y1={horizontal ? 0 : 61}
+        x2={horizontal ? 100 : 0}
+        y2={horizontal ? 0 : 3}
+      >
+        {[
+          { offset: 0, color: colorAt(min) },
+          ...stops
+            .filter(([t]) => t > min && t < max)
+            .map(([t, color]) => ({
+              offset: (t - min) / (max - min),
+              color,
+            })),
+          { offset: 1, color: colorAt(max) },
+        ].map(({ offset, color }) => (
+          <Stop key={offset} offset={offset} stopColor={color} />
+        ))}
+      </LinearGradient>
+    </Defs>
+  );
+}
+
+export function TemperatureGradient() {
+  const id = 'scale' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  return (
+    <Svg
+      width="100%"
+      height="100%"
+      viewBox="0 0 100 8"
+      preserveAspectRatio="none"
+    >
+      <TemperaturePaint
+        id={id}
+        low={-30}
+        high={45}
+        units="celsius"
+        horizontal
+      />
+      <Rect width={100} height={8} fill={`url(#${id})`} />
+    </Svg>
+  );
+}
+
+export function TemperatureTrace({
+  samples,
+  min,
+  max,
+  units,
+}: {
+  samples: (number | null)[];
+  min: number;
+  max: number;
+  units: Units;
+}) {
+  const id = 'trace' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const points = samples.map((t, i) =>
+    t === null
+      ? null
+      : {
+          x: (100 * i) / (samples.length - 1),
+          y:
+            max === min
+              ? 32
+              : 61 - 58 * Math.max(0, Math.min(1, (t - min) / (max - min))),
+        },
+  );
+  const path = points
+    .map((point, i) =>
+      point ? `${points[i - 1] ? 'L' : 'M'}${point.x},${point.y}` : '',
+    )
+    .join(' ');
+  return (
+    <Svg
+      width="100%"
+      height={64}
+      viewBox="0 0 100 64"
+      preserveAspectRatio="none"
+    >
+      <TemperaturePaint id={id} low={min} high={max} units={units} />
+      <Path
+        d={path}
+        fill="none"
+        stroke={`url(#${id})`}
+        strokeWidth={3}
+        strokeLinejoin="round"
+        vectorEffect="non-scaling-stroke"
+      />
+      {points.map((p, i) =>
+        p && !points[i - 1] && !points[i + 1] ? (
+          <Circle key={i} cx={p.x} cy={p.y} r={2} fill={`url(#${id})`} />
+        ) : null,
+      )}
     </Svg>
   );
 }

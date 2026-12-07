@@ -32,7 +32,10 @@ import {
 import Head from 'expo-router/head';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, XStack, YStack } from 'tamagui';
-import { TemperatureGradient } from '../src/TemperatureGradient';
+import {
+  TemperatureGradient,
+  TemperatureTrace,
+} from '../src/TemperatureGradient';
 import RadarMap from '../src/RadarMap';
 import {
   BEND,
@@ -310,12 +313,7 @@ function ForecastLegend({
                 Temperature · °{units === 'fahrenheit' ? 'F' : 'C'}
               </Txt>
               <View style={{ height: 8, borderRadius: 4, overflow: 'hidden' }}>
-                <TemperatureGradient
-                  low={-30}
-                  high={45}
-                  units="celsius"
-                  horizontal
-                />
+                <TemperatureGradient />
               </View>
               <XStack justifyContent="space-between">
                 {[-30, -5, 20, 45].map((t) => (
@@ -428,7 +426,8 @@ function precipitationSlots(
   );
 }
 
-function RangeColumn({
+function ForecastColumn({
+  temperatures,
   label,
   code,
   rain,
@@ -443,6 +442,7 @@ function RangeColumn({
   label: string;
   code: number;
   rain: number | null;
+  temperatures: (number | null)[];
   precipitation: (PrecipSample | null)[];
   cloudCover: (number | null)[];
   units: Units;
@@ -468,10 +468,6 @@ function RangeColumn({
     sample ? `${sample.amount} ${sample.type}` : 'unavailable',
   );
   const precipitationLabel = `Precipitation in millimeters per ${minutes} minutes: ${amounts.join(', ')}`;
-  const position = (value: number) =>
-    max > min
-      ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100))
-      : 50;
   return (
     <View
       accessible
@@ -485,19 +481,12 @@ function RangeColumn({
       <Txt size={14} strong>
         {degree(high)}
       </Txt>
-      <View style={s.track}>
-        <View
-          style={[
-            s.temperatureBar,
-            {
-              bottom: `${Math.min(position(low), 97)}%`,
-              top: `${100 - position(high)}%`,
-            },
-          ]}
-        >
-          <TemperatureGradient low={low} high={high} units={units} />
-        </View>
-      </View>
+      <TemperatureTrace
+        samples={temperatures}
+        min={min}
+        max={max}
+        units={units}
+      />
       <Txt size={14} tone={palette.muted}>
         {degree(low)}
       </Txt>
@@ -544,15 +533,29 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
   const showLegend = () => setLegendOpen(true);
   const { hourly, daily, minutely_15: quarterHours } = data;
   const start = hourlyStart(data);
-  const samples = new Map<string, number[]>();
+  const temperatures = new Map(
+    hourly.time.map((time, i) => [
+      Date.parse(time + 'Z'),
+      hourly.temperature_2m[i],
+    ]),
+  );
+  const quarterTemperatures = new Map(temperatures);
   quarterHours?.time.forEach((time, i) => {
     const value = quarterHours.temperature_2m[i];
-    if (typeof value !== 'number') return;
-    const hour = time.slice(0, 13);
-    const values = samples.get(hour);
-    if (values) values.push(value);
-    else samples.set(hour, [value]);
+    if (value != null) quarterTemperatures.set(Date.parse(time + 'Z'), value);
   });
+  function sampleWindow(
+    series: Map<number, number>,
+    start: string,
+    intervals: number,
+    minutes: number,
+  ) {
+    const stamp = Date.parse(start + 'Z');
+    return Array.from(
+      { length: intervals + 1 },
+      (_, i) => series.get(stamp + i * minutes * 60000) ?? null,
+    );
+  }
   const quarterRain = precipitationSeries(
     quarterHours?.time ?? [],
     quarterHours?.precipitation,
@@ -566,6 +569,16 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
   const skyByTime = new Map(
     hourly.time.map((time, i) => [time, hourly.cloud_cover?.[i] ?? null]),
   );
+  const hours = hourly.time.slice(start, start + 12);
+  const visibleDays = daily.time
+    .map((day, i) => (hours.some((time) => time.startsWith(day)) ? i : -1))
+    .filter((i) => i >= 0);
+  const hourlyMin = Math.min(
+    ...visibleDays.map((i) => daily.temperature_2m_min[i]),
+  );
+  const hourlyMax = Math.max(
+    ...visibleDays.map((i) => daily.temperature_2m_max[i]),
+  );
   const weeklyLow = Math.min(...daily.temperature_2m_min);
   const weeklyHigh = Math.max(...daily.temperature_2m_max);
   return (
@@ -577,18 +590,16 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={s.chartColumns}
         >
-          {hourly.time.slice(start, start + 12).map((time, j) => {
+          {hours.map((time, j) => {
             const i = start + j;
-            const day = daily.time.indexOf(time.slice(0, 10));
             const hour = Number(time.slice(11, 13));
-            const temps = [
-              hourly.temperature_2m[i],
-              ...(samples.get(time.slice(0, 13)) ?? []),
-            ];
-            const low = Math.min(...temps),
-              high = Math.max(...temps);
+            const temps = sampleWindow(quarterTemperatures, time, 4, 15);
+            const readings = temps.filter((t): t is number => t !== null);
+            const low = Math.min(...readings),
+              high = Math.max(...readings);
             return (
-              <RangeColumn
+              <ForecastColumn
+                temperatures={temps}
                 units={units}
                 key={time + i}
                 label={
@@ -602,8 +613,8 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
                 rain={hourly.precipitation_probability[i]}
                 low={low}
                 high={high}
-                min={daily.temperature_2m_min[day] ?? low}
-                max={daily.temperature_2m_max[day] ?? high}
+                min={Math.min(hourlyMin, low)}
+                max={Math.max(hourlyMax, high)}
               />
             );
           })}
@@ -617,7 +628,8 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
           contentContainerStyle={s.chartColumns}
         >
           {daily.time.map((day, i) => (
-            <RangeColumn
+            <ForecastColumn
+              temperatures={sampleWindow(temperatures, day + 'T00:00', 24, 60)}
               units={units}
               key={day}
               label={
@@ -1264,21 +1276,6 @@ const s = StyleSheet.create({
     minWidth: 52,
     alignItems: 'center',
     gap: 4,
-  },
-  track: {
-    width: 7,
-    height: 112,
-    borderRadius: 4,
-    overflow: 'hidden',
-    backgroundColor: palette.line,
-  },
-  temperatureBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    minHeight: 3,
-    borderRadius: 4,
-    overflow: 'hidden',
   },
   button: {
     paddingHorizontal: 12,
