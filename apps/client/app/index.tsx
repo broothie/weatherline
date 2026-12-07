@@ -1269,7 +1269,7 @@ export default function Home() {
           borderTopWidth={1}
           borderTopColor={palette.line}
         >
-          <YStack style={s.pageWidth} gap={6}>
+          <View style={[s.pageWidth, { gap: 6 }]}>
             <Txt tone={palette.muted} size={13}>
               Forecasts from Open-Meteo · Radar forecast from NOAA HRRR via Iowa
               Environmental Mesonet · Map from OpenFreeMap and OpenStreetMap
@@ -1299,7 +1299,7 @@ export default function Home() {
                 </Pressable>
               ))}
             </XStack>
-          </YStack>
+          </View>
         </YStack>
       </ScrollView>
       {locationStatus !== '' && (
