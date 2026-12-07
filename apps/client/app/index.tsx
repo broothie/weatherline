@@ -284,8 +284,10 @@ function CurrentConditions({
 
 function skyShade(cover: number | null) {
   if (cover === null) return 'transparent';
-  const gray = Math.round(235 - cover * 1.72);
-  return `rgb(${gray}, ${gray}, ${gray})`;
+  const overcast = 63;
+  const channel = (clear: number) =>
+    Math.round(clear + (overcast - clear) * (cover / 100));
+  return `rgb(${channel(135)}, ${channel(206)}, ${channel(235)})`;
 }
 
 function ForecastLegend({
