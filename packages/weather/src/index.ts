@@ -29,6 +29,12 @@ export function forecastPath(
 
 const numbers = z.array(z.number());
 const probabilities = z.array(z.number().nullable());
+const precipitationFields = {
+  precipitation: z.array(z.number().nullable()).optional(),
+  rain: z.array(z.number().nullable()).optional(),
+  showers: z.array(z.number().nullable()).optional(),
+  snowfall: z.array(z.number().nullable()).optional(),
+};
 export const forecastSchema = z.object({
   timezone: z.string(),
   current: z.object({
@@ -44,7 +50,8 @@ export const forecastSchema = z.object({
       time: z.array(z.string()),
       temperature_2m: z.array(z.number().nullable()),
       weather_code: z.array(z.number().nullable()).optional(),
-      precipitation: z.array(z.number().nullable()).optional(),
+      ...precipitationFields,
+      hail: z.array(z.number().nullable()).optional(),
     })
     .optional(),
   hourly: z.object({
@@ -53,7 +60,7 @@ export const forecastSchema = z.object({
     weather_code: numbers,
     precipitation_probability: probabilities,
     cloud_cover: z.array(z.number().min(0).max(100).nullable()).optional(),
-    precipitation: z.array(z.number().nullable()).optional(),
+    ...precipitationFields,
   }),
   daily: z.object({
     time: z.array(z.string()).min(1),

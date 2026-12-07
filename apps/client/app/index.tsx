@@ -1,3 +1,8 @@
+import {
+  precipColors,
+  precipitationSeries,
+  type PrecipSample,
+} from '../src/precipitation';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -227,45 +232,6 @@ function CurrentConditions({
   );
 }
 
-const precipColors = {
-  Rain: '#499eff',
-  Snow: '#ffffff',
-  Hail: '#ff575e',
-  Drizzle: '#53dbce',
-  Freezing: '#ca91ff',
-  Thunderstorm: '#ffbd63',
-  'Type unknown': '#c6b9a7',
-  Dry: palette.line,
-  Unavailable: '#737782',
-};
-type PrecipType = keyof typeof precipColors;
-const wetCodes: Partial<Record<number, PrecipType>> = {
-  51: 'Drizzle',
-  53: 'Drizzle',
-  55: 'Drizzle',
-  56: 'Freezing',
-  57: 'Freezing',
-  61: 'Rain',
-  63: 'Rain',
-  65: 'Rain',
-  66: 'Freezing',
-  67: 'Freezing',
-  71: 'Snow',
-  73: 'Snow',
-  75: 'Snow',
-  77: 'Snow',
-  80: 'Rain',
-  81: 'Rain',
-  82: 'Rain',
-  85: 'Snow',
-  86: 'Snow',
-  95: 'Thunderstorm',
-  96: 'Hail',
-  97: 'Thunderstorm',
-  99: 'Hail',
-};
-type PrecipSample = { amount: number; type: PrecipType };
-
 function skyShade(cover: number | null) {
   if (cover === null) return 'transparent';
   const gray = Math.round(235 - cover * 1.72);
@@ -324,8 +290,9 @@ function ForecastLegend({
               </XStack>
               <Txt size={12} tone={palette.muted}>
                 Precipitation · Each segment spans 15 minutes in the hourly
-                forecast or one hour from midnight in the daily forecast.
-                Brighter shades indicate heavier precipitation.
+                forecast or one hour from midnight in the daily forecast. Taller
+                bars mean more precipitation. Stacked colors show its mix in
+                liquid-equivalent millimeters.
               </Txt>
               <XStack flexWrap="wrap" gap={10}>
                 {Object.entries(precipColors).map(([name, color]) => (
@@ -392,27 +359,6 @@ function ForecastHeading({
   );
 }
 
-// Open-Meteo timestamps accumulations at the end of each interval.
-// Treat local clock strings as a fixed-offset grid, independent of the device zone.
-function precipitationSeries(
-  times: string[],
-  amounts: (number | null)[] | undefined,
-  codes: (number | null)[] | undefined,
-) {
-  const series = new Map<number, PrecipSample>();
-  times.forEach((time, i) => {
-    const amount = amounts?.[i];
-    if (amount == null) return;
-    const code = codes?.[i];
-    const type =
-      amount === 0
-        ? 'Dry'
-        : ((code == null ? undefined : wetCodes[code]) ?? 'Type unknown');
-    series.set(Date.parse(time + 'Z'), { amount, type });
-  });
-  return series;
-}
-
 function precipitationSlots(
   series: Map<number, PrecipSample>,
   start: string,
@@ -432,6 +378,7 @@ function ForecastColumn({
   code,
   rain,
   precipitation,
+  precipMax,
   cloudCover,
   units,
   low,
@@ -443,6 +390,7 @@ function ForecastColumn({
   code: number;
   rain: number | null;
   temperatures: (number | null)[];
+  precipMax: number;
   precipitation: (PrecipSample | null)[];
   cloudCover: (number | null)[];
   units: Units;
@@ -465,7 +413,11 @@ function ForecastColumn({
     cloudCover.length === 1 ? 'Cloud cover' : 'Average cloud cover';
   const minutes = precipitation.length === 4 ? 15 : 60;
   const amounts = precipitation.map((sample) =>
-    sample ? `${sample.amount} ${sample.type}` : 'unavailable',
+    sample
+      ? sample.layers
+          .map((layer) => `${Number(layer.amount.toFixed(3))} ${layer.type}`)
+          .join(' + ') || '0 Dry'
+      : 'unavailable',
   );
   const precipitationLabel = `Precipitation in millimeters per ${minutes} minutes: ${amounts.join(', ')}`;
   return (
@@ -501,23 +453,34 @@ function ForecastColumn({
           {pop(coverPercent)}
         </Txt>
       </XStack>
-      <View style={[s.forecastStrip, { gap: minutes === 15 ? 2 : 0 }]}>
-        {precipitation.map((sample, i) => {
-          const rate = ((sample?.amount ?? 0) * 60) / minutes;
-          const opacity =
-            rate > 0 && rate < 1 ? 0.72 : rate >= 1 && rate < 4 ? 0.87 : 1;
-          return (
-            <View
-              key={i}
-              style={{
-                flex: 1,
-                opacity,
-                backgroundColor: precipColors[sample?.type ?? 'Unavailable'],
-              }}
-            />
-          );
-        })}
-      </View>
+      <XStack
+        width="92%"
+        height={36}
+        alignItems="flex-end"
+        borderBottomWidth={1}
+        borderColor={palette.line}
+        gap={minutes === 15 ? 2 : 0.5}
+      >
+        {precipitation.map((sample, i) => (
+          <YStack
+            key={i}
+            flex={1}
+            height={sample ? (35 * sample.amount) / precipMax : 2}
+            backgroundColor={sample ? 'transparent' : precipColors.Unavailable}
+            flexDirection="column-reverse"
+          >
+            {sample?.layers.map((layer) => (
+              <View
+                key={layer.type}
+                style={{
+                  flex: layer.amount / sample.amount,
+                  backgroundColor: precipColors[layer.type],
+                }}
+              />
+            ))}
+          </YStack>
+        ))}
+      </XStack>
       <XStack alignItems="center" gap={3}>
         <Droplet size={12} color={palette.muted} />
         <Txt size={13} tone={palette.muted}>
@@ -556,20 +519,22 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
       (_, i) => series.get(stamp + i * minutes * 60000) ?? null,
     );
   }
-  const quarterRain = precipitationSeries(
-    quarterHours?.time ?? [],
-    quarterHours?.precipitation,
-    quarterHours?.weather_code,
-  );
-  const hourlyRain = precipitationSeries(
-    hourly.time,
-    hourly.precipitation,
-    hourly.weather_code,
-  );
+  const quarterRain = precipitationSeries(quarterHours);
+  const hourlyRain = precipitationSeries(hourly);
   const skyByTime = new Map(
     hourly.time.map((time, i) => [time, hourly.cloud_cover?.[i] ?? null]),
   );
   const hours = hourly.time.slice(start, start + 12);
+  const quarterBars = hours.map((time) =>
+    precipitationSlots(quarterRain, time, 4, 15),
+  );
+  const dailyBars = daily.time.map((day) =>
+    precipitationSlots(hourlyRain, day + 'T00:00', 24, 60),
+  );
+  const peak = (bars: (PrecipSample | null)[][]) =>
+    Math.max(0.1, ...bars.flat().map((sample) => sample?.amount ?? 0));
+  const quarterPeak = peak(quarterBars),
+    dailyPeak = peak(dailyBars);
   const visibleDays = daily.time
     .map((day, i) => (hours.some((time) => time.startsWith(day)) ? i : -1))
     .filter((i) => i >= 0);
@@ -608,7 +573,8 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
                     : (hour % 12 || 12) + (hour >= 12 ? ' PM' : ' AM')
                 }
                 code={hourly.weather_code[i]}
-                precipitation={precipitationSlots(quarterRain, time, 4, 15)}
+                precipitation={quarterBars[j]}
+                precipMax={quarterPeak}
                 cloudCover={[hourly.cloud_cover?.[i] ?? null]}
                 rain={hourly.precipitation_probability[i]}
                 low={low}
@@ -641,12 +607,8 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
                     }).format(new Date(day + 'T12:00:00Z'))
               }
               code={daily.weather_code[i]}
-              precipitation={precipitationSlots(
-                hourlyRain,
-                day + 'T00:00',
-                24,
-                60,
-              )}
+              precipitation={dailyBars[i]}
+              precipMax={dailyPeak}
               cloudCover={Array.from(
                 { length: 24 },
                 (_, hour) =>

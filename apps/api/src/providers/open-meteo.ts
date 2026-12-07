@@ -15,11 +15,12 @@ export async function loadForecast(
     wind_speed_unit: units === 'fahrenheit' ? 'mph' : 'kmh',
     current:
       'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m',
-    minutely_15: 'temperature_2m,precipitation,weather_code',
+    minutely_15:
+      'temperature_2m,precipitation,weather_code,rain,showers,snowfall,hail',
     past_minutely_15: '4',
     forecast_minutely_15: '144',
     hourly:
-      'temperature_2m,weather_code,precipitation_probability,precipitation,cloud_cover',
+      'temperature_2m,weather_code,precipitation_probability,precipitation,cloud_cover,rain,showers,snowfall',
     daily:
       'temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max',
   });
