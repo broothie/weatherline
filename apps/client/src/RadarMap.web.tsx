@@ -20,6 +20,7 @@ export default function RadarMap(props: RadarMapProps) {
         style: BASEMAP,
         center: [p.longitude, p.latitude],
         zoom: 6,
+        cooperativeGestures: true,
         attributionControl: { compact: true },
         maxPitch: 0,
         renderWorldCopies: false,
