@@ -102,6 +102,12 @@ export function TemperatureGradient() {
   );
 }
 
+export function temperatureY(value: number, min: number, max: number) {
+  return max === min
+    ? 32
+    : 61 - 58 * Math.max(0, Math.min(1, (value - min) / (max - min)));
+}
+
 export function TemperatureTrace({
   samples,
   min,
@@ -119,10 +125,7 @@ export function TemperatureTrace({
       ? null
       : {
           x: (100 * i) / (samples.length - 1),
-          y:
-            max === min
-              ? 32
-              : 61 - 58 * Math.max(0, Math.min(1, (t - min) / (max - min))),
+          y: temperatureY(t, min, max),
         },
   );
   const path = points

@@ -1,3 +1,4 @@
+import { HoverValues } from '../src/HoverValues';
 import {
   precipColors,
   precipitationSeries,
@@ -40,6 +41,7 @@ import { Text, XStack, YStack } from 'tamagui';
 import {
   TemperatureGradient,
   TemperatureTrace,
+  temperatureY,
 } from '../src/TemperatureGradient';
 import RadarMap from '../src/RadarMap';
 import {
@@ -80,14 +82,17 @@ function Txt({
   tone = palette.fg,
   size = 15,
   strong = false,
+  selectable = false,
 }: {
   children: React.ReactNode;
   tone?: string;
   size?: number;
   strong?: boolean;
+  selectable?: boolean;
 }) {
   return (
     <Text
+      selectable={selectable}
       color={tone}
       fontSize={size}
       lineHeight={size + 6}
@@ -133,12 +138,14 @@ function Action({
           {label}
         </Txt>
       )}
+      {Icon && <HoverValues values={[accessibilityLabel || label]} />}
     </Pressable>
   );
 }
 function Kicker({ children }: { children: React.ReactNode }) {
   return (
     <Text
+      selectable={false}
       fontSize={13}
       letterSpacing={1.7}
       fontWeight="700"
@@ -218,7 +225,14 @@ function CurrentConditions({
           <Txt size={28} strong>
             {degree(current.temperature_2m)}
           </Txt>
-          <Icon size={22} color={palette.accent} />
+          <View>
+            <Icon size={22} color={palette.accent} />
+            <HoverValues
+              values={[
+                `${label} · ${degree(current.temperature_2m)}${units === 'fahrenheit' ? 'F' : 'C'}`,
+              ]}
+            />
+          </View>
           <Txt strong>{label}</Txt>
         </XStack>
         <Txt size={14} tone={palette.muted}>
@@ -271,6 +285,7 @@ function ForecastLegend({
               style={s.infoButton}
             >
               <X size={20} color={palette.fg} />
+              <HoverValues values={['Close legend']} />
             </Pressable>
           </XStack>
           <ScrollView style={{ flexGrow: 0 }}>
@@ -280,6 +295,18 @@ function ForecastLegend({
               </Txt>
               <View style={{ height: 8, borderRadius: 4, overflow: 'hidden' }}>
                 <TemperatureGradient />
+                <HoverValues
+                  points
+                  values={Array.from(
+                    { length: 76 },
+                    (_, i) =>
+                      degree(
+                        units === 'fahrenheit'
+                          ? ((i - 30) * 9) / 5 + 32
+                          : i - 30,
+                      ) + (units === 'fahrenheit' ? 'F' : 'C'),
+                  )}
+                />
               </View>
               <XStack justifyContent="space-between">
                 {[-30, -5, 20, 45].map((t) => (
@@ -304,7 +331,9 @@ function ForecastLegend({
                         borderRadius: 2,
                         backgroundColor: color,
                       }}
-                    />
+                    >
+                      <HoverValues values={[name]} />
+                    </View>
                     <Txt size={12} tone={palette.muted}>
                       {name}
                     </Txt>
@@ -323,7 +352,9 @@ function ForecastLegend({
                       height: 7,
                       backgroundColor: skyShade(cover),
                     }}
-                  />
+                  >
+                    <HoverValues values={[`${cover}% cloud cover`]} />
+                  </View>
                 ))}
                 <Txt size={12} tone={palette.muted}>
                   Overcast
@@ -354,6 +385,7 @@ function ForecastHeading({
         style={s.infoButton}
       >
         <Info size={17} color={palette.muted} />
+        <HoverValues values={[`Show ${title.toLowerCase()} legend`]} />
       </Pressable>
     </XStack>
   );
@@ -373,6 +405,7 @@ function precipitationSlots(
 }
 
 function ForecastColumn({
+  startTime,
   temperatures,
   label,
   code,
@@ -386,6 +419,7 @@ function ForecastColumn({
   min,
   max,
 }: {
+  startTime: string;
   label: string;
   code: number;
   rain: number | null;
@@ -412,6 +446,13 @@ function ForecastColumn({
   const coverLabel =
     cloudCover.length === 1 ? 'Cloud cover' : 'Average cloud cover';
   const minutes = precipitation.length === 4 ? 15 : 60;
+  const unit = units === 'fahrenheit' ? 'F' : 'C';
+  const clock = (offset: number) =>
+    new Date(Date.parse(startTime + 'Z') + offset * 60000)
+      .toISOString()
+      .slice(11, 16);
+  const interval = (i: number, duration: number) =>
+    `${clock(i * duration)}–${clock((i + 1) * duration)}`;
   const amounts = precipitation.map((sample) =>
     sample
       ? sample.layers
@@ -429,22 +470,62 @@ function ForecastColumn({
       <Txt size={14} strong>
         {label}
       </Txt>
-      <Icon size={20} color={palette.accent} />
-      <Txt size={14} strong>
-        {degree(high)}
-      </Txt>
-      <TemperatureTrace
-        samples={temperatures}
-        min={min}
-        max={max}
-        units={units}
-      />
-      <Txt size={14} tone={palette.muted}>
-        {degree(low)}
-      </Txt>
-      <View style={s.forecastStrip}>
+      <View>
+        <Icon size={20} color={palette.accent} />
+        <HoverValues
+          values={[
+            `${label} · ${name} · Low ${degree(low)}${unit}, high ${degree(high)}${unit}`,
+          ]}
+        />
+      </View>
+      <View style={{ width: '100%' }}>
+        <TemperatureTrace
+          samples={temperatures}
+          min={min}
+          max={max}
+          units={units}
+        />
+        <HoverValues
+          points
+          marker={(i) => {
+            const value = temperatures[i];
+            if (value == null) return null;
+            return (
+              <View
+                pointerEvents="none"
+                style={[
+                  s.temperatureDot,
+                  {
+                    left: `${(100 * i) / (temperatures.length - 1)}%`,
+                    top: temperatureY(value, min, max),
+                  },
+                ]}
+              />
+            );
+          }}
+          values={temperatures.map(
+            (t, i) =>
+              `${clock(i * minutes)} · ${t === null ? 'Temperature unavailable' : t + '°' + unit}`,
+          )}
+        />
+      </View>
+      <XStack alignItems="baseline" gap={5}>
+        <Txt size={14} tone={palette.muted}>
+          {degree(low)}
+        </Txt>
+        <Txt size={14} strong>
+          {degree(high)}
+        </Txt>
+      </XStack>
+      <View style={[s.forecastStrip, s.forecastRowSpacing]}>
         {cloudCover.map((cover, i) => (
-          <View key={i} style={{ flex: 1, backgroundColor: skyShade(cover) }} />
+          <View key={i} style={{ flex: 1, backgroundColor: skyShade(cover) }}>
+            <HoverValues
+              values={[
+                `${interval(i, 60)} · Cloud cover ${cover === null ? 'unavailable' : pop(cover)}`,
+              ]}
+            />
+          </View>
         ))}
       </View>
       <XStack alignItems="center" gap={3}>
@@ -452,10 +533,12 @@ function ForecastColumn({
         <Txt size={13} tone={palette.muted}>
           {pop(coverPercent)}
         </Txt>
+        <HoverValues values={[`${coverLabel} · ${pop(coverPercent)}`]} />
       </XStack>
       <XStack
         width="92%"
         height={36}
+        style={s.forecastRowSpacing}
         alignItems="flex-end"
         borderBottomWidth={1}
         borderColor={palette.line}
@@ -480,12 +563,40 @@ function ForecastColumn({
             ))}
           </YStack>
         ))}
+        <HoverValues
+          marker={(i) => (
+            <View
+              pointerEvents="none"
+              style={[
+                s.barCursor,
+                { left: `${(100 * (i + 0.5)) / precipitation.length}%` },
+              ]}
+            />
+          )}
+          values={precipitation.map((sample, i) =>
+            [
+              interval(i, minutes),
+              sample
+                ? `Total precipitation: ${sample.amount} mm`
+                : 'Precipitation unavailable',
+              ...(sample?.layers.map(
+                (layer) =>
+                  `${layer.type}: ${Number(layer.amount.toFixed(3))} mm`,
+              ) ?? []),
+            ].join('\n'),
+          )}
+        />
       </XStack>
       <XStack alignItems="center" gap={3}>
         <Droplet size={12} color={palette.muted} />
         <Txt size={13} tone={palette.muted}>
           {pop(rain)}
         </Txt>
+        <HoverValues
+          values={[
+            `${minutes === 60 ? 'Maximum hourly chance' : 'Chance'} of precipitation · ${pop(rain)}`,
+          ]}
+        />
       </XStack>
     </View>
   );
@@ -564,6 +675,7 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
               high = Math.max(...readings);
             return (
               <ForecastColumn
+                startTime={time}
                 temperatures={temps}
                 units={units}
                 key={time + i}
@@ -595,6 +707,7 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
         >
           {daily.time.map((day, i) => (
             <ForecastColumn
+              startTime={day + 'T00:00'}
               temperatures={sampleWindow(temperatures, day + 'T00:00', 24, 60)}
               units={units}
               key={day}
@@ -690,8 +803,10 @@ function RadarTimeline({
                 { backgroundColor: color, opacity: active ? 1 : 0.42 },
               ]}
             />
+            <HoverValues values={[`Radar forecast · ${frameTime(time, tz)}`]} />
             {showLabel && (
               <Text
+                selectable={false}
                 pointerEvents="none"
                 style={[s.tickLabel, i === slots.length - 1 && s.lastTickLabel]}
                 color={active || isNow ? color : palette.muted}
@@ -942,6 +1057,7 @@ export default function Home() {
             <XStack alignItems="center" gap={9}>
               <View style={s.logo}>
                 <CircleDot size={23} color={palette.dark} />
+                <HoverValues values={['Weatherline']} />
               </View>
               <Txt size={25} strong>
                 Weatherline
@@ -1002,6 +1118,9 @@ export default function Home() {
                   ) : (
                     <Locate size={22} color={palette.accent} />
                   )}
+                  <HoverValues
+                    values={[locating ? 'Locating…' : 'Use my location']}
+                  />
                 </Pressable>
               </View>
               <Action
@@ -1052,10 +1171,10 @@ export default function Home() {
             flexWrap="wrap"
           >
             <YStack gap={3}>
-              <Txt size={32} strong>
+              <Txt size={32} strong selectable>
                 {place.name}
               </Txt>
-              <Txt tone={palette.muted}>
+              <Txt tone={palette.muted} selectable>
                 {[place.admin1, place.country].filter(Boolean).join(', ')}
               </Txt>
             </YStack>
@@ -1225,6 +1344,25 @@ const s = StyleSheet.create({
     borderColor: palette.line,
     backgroundColor: palette.panel,
   },
+  temperatureDot: {
+    position: 'absolute',
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    borderWidth: 2,
+    borderColor: palette.panel,
+    backgroundColor: palette.fg,
+    transform: [{ translateX: -4.5 }, { translateY: -4.5 }],
+  },
+  barCursor: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 2,
+    backgroundColor: palette.fg,
+    transform: [{ translateX: -1 }],
+  },
+  forecastRowSpacing: { marginTop: 28 },
   forecastStrip: {
     flexDirection: 'row',
     width: '92%',
@@ -1234,8 +1372,8 @@ const s = StyleSheet.create({
   },
   rangeColumn: {
     flexGrow: 1,
-    flexBasis: 52,
-    minWidth: 52,
+    flexBasis: 76,
+    minWidth: 76,
     alignItems: 'center',
     gap: 4,
   },
