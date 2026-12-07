@@ -23,13 +23,89 @@ async function json<T>(url: string, signal?: AbortSignal): Promise<T> {
   if (!result.ok) throw new Error('Request failed (' + result.status + ')');
   return result.json();
 }
-export async function searchPlaces(name: string, signal?: AbortSignal) {
+async function lookupPlaces(name: string, signal?: AbortSignal) {
   const p = await json<{ results?: Place[] }>(
     'https://geocoding-api.open-meteo.com/v1/search?' +
       new URLSearchParams({ name, count: '6', language: 'en', format: 'json' }),
     signal,
   );
   return p.results ?? [];
+}
+export class InvalidCoordinates extends Error {}
+
+function coordinatePlace(query: string): Place | null {
+  const match =
+    /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(?:\s*,\s*|\s+)([+-]?(?:\d+(?:\.\d+)?|\.\d+))$/.exec(
+      query,
+    );
+  if (!match) return null;
+  const latitude = Number(match[1]),
+    longitude = Number(match[2]);
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+    throw new InvalidCoordinates(
+      'Use latitude from −90 to 90 and longitude from −180 to 180.',
+    );
+  }
+  return { id: -2, latitude, longitude, name: `${latitude}, ${longitude}` };
+}
+
+async function searchMap(
+  query: string,
+  signal?: AbortSignal,
+): Promise<Place[]> {
+  const params = new URLSearchParams({ q: query, limit: '6', lang: 'en' });
+  const response = await json<{
+    features: {
+      geometry: { coordinates: [number, number] };
+      properties: {
+        name?: string;
+        housenumber?: string;
+        street?: string;
+        city?: string;
+        state?: string;
+        postcode?: string;
+        country?: string;
+        countrycode?: string;
+      };
+    }[];
+  }>('https://photon.komoot.io/api/?' + params, signal);
+  return response.features.map(({ geometry, properties: p }, i) => {
+    const [longitude, latitude] = geometry.coordinates;
+    const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+    const name = p.name || street || p.city || p.postcode || query;
+    const context = [...new Set([street, p.city, p.state, p.postcode])].filter(
+      (part) => part && part !== name,
+    );
+    return {
+      id: i,
+      name,
+      latitude,
+      longitude,
+      admin1: context.join(', '),
+      country: p.country,
+      country_code: p.countrycode,
+    };
+  });
+}
+
+export async function searchPlaces(input: string, signal?: AbortSignal) {
+  const name = input.trim();
+  const point = coordinatePlace(name);
+  if (point) return [point];
+  const zip = /^(\d{5})-\d{4}$/.exec(name);
+  const query = zip?.[1] ?? name;
+  try {
+    const places = await lookupPlaces(query, signal);
+    if (places.length) return places;
+    const expanded = query.replace(/^mt\.?\s+/i, 'Mount ');
+    if (expanded !== query) {
+      const mountains = await lookupPlaces(expanded, signal);
+      if (mountains.length) return mountains;
+    }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+  }
+  return searchMap(name, signal);
 }
 export async function getForecast(
   place: Place,

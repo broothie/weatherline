@@ -48,6 +48,7 @@ import {
   getForecastRun,
   radarTimeline,
   searchPlaces,
+  InvalidCoordinates,
   type RadarFrame,
 } from '../src/data';
 import { deviceCoordinates, LocationDenied } from '../src/location';
@@ -739,6 +740,20 @@ export default function Home() {
     [results, setResults] = useState<Place[]>([]),
     [searchStatus, setSearchStatus] = useState(''),
     [searching, setSearching] = useState(false);
+  const [dropdownTop, setDropdownTop] = useState(0);
+  const dropdownOpen = results.length > 0 || searchStatus !== '';
+  function dismissResults() {
+    setResults([]);
+    setSearchStatus('');
+  }
+  useEffect(() => {
+    if (!dropdownOpen || typeof document === 'undefined') return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismissResults();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [dropdownOpen]);
   const searchAbort = useRef<AbortController | null>(null);
   const locationRequest = useRef(0);
   const [locating, setLocating] = useState(false),
@@ -851,7 +866,7 @@ export default function Home() {
   }
   function doSearch() {
     if (query.trim().length < 2) {
-      setSearchStatus('Enter at least two letters.');
+      setSearchStatus('Enter at least two characters.');
       return;
     }
     searchAbort.current?.abort();
@@ -867,9 +882,13 @@ export default function Home() {
           if (!rows.length) setSearchStatus('No matching places.');
         }
       })
-      .catch(() => {
+      .catch((error) => {
         if (!ac.signal.aborted)
-          setSearchStatus('Place search is unavailable. Try again.');
+          setSearchStatus(
+            error instanceof InvalidCoordinates
+              ? error.message
+              : 'Place search is unavailable. Try again.',
+          );
       })
       .finally(() => {
         if (!ac.signal.aborted) setSearching(false);
@@ -903,8 +922,8 @@ export default function Home() {
       if (id !== locationRequest.current) return;
       setLocationStatus(
         err instanceof LocationDenied
-          ? 'Location access is blocked. Allow it in your browser or device settings, or search for a city.'
-          : 'Could not get your location. Try again or search for a city.',
+          ? 'Location access is blocked. Allow it in your browser or device settings, or search for a place.'
+          : 'Could not get your location. Try again or search for a place.',
       );
     } finally {
       if (id === locationRequest.current) setLocating(false);
@@ -934,7 +953,11 @@ export default function Home() {
           content="A radar-first weather app with interactive replay and local forecasts."
         />
       </Head>
-      <ScrollView style={s.safe} contentContainerStyle={s.scroll}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        style={s.safe}
+        contentContainerStyle={s.scroll}
+      >
         <View style={[s.pageWidth, { paddingTop: 16 }]}>
           <XStack
             justifyContent="space-between"
@@ -965,16 +988,30 @@ export default function Home() {
               />
             </XStack>
           </XStack>
-          <View className="mt-5" style={s.searchBox}>
+          {dropdownOpen && (
+            <Pressable
+              accessible={false}
+              tabIndex={-1}
+              onPress={dismissResults}
+              style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+            />
+          )}
+          <View
+            className="mt-5"
+            style={{ zIndex: 2 }}
+            onLayout={({ nativeEvent: { layout } }) =>
+              setDropdownTop(layout.y + layout.height + 4)
+            }
+          >
             <XStack gap={8} alignItems="center">
               <View style={s.searchField}>
                 <TextInput
-                  accessibilityLabel="Search for a city"
+                  accessibilityLabel="Search for a place"
                   value={query}
                   onChangeText={editSearch}
                   onSubmitEditing={doSearch}
                   returnKeyType="search"
-                  placeholder="Search for a city"
+                  placeholder="Place, address, ZIP, or coordinates"
                   placeholderTextColor={palette.muted}
                   style={s.input}
                 />
@@ -999,29 +1036,40 @@ export default function Home() {
                 disabled={searching}
               />
             </XStack>
-            {searchStatus !== '' && (
-              <View accessibilityLiveRegion="polite">
-                <Txt tone={palette.muted}>{searchStatus}</Txt>
-              </View>
-            )}
-            {results.length > 0 && (
-              <YStack gap={4}>
-                {results.map((p) => (
-                  <Pressable
-                    key={p.id}
-                    onPress={() => choose(p)}
-                    accessibilityRole="button"
-                    style={s.result}
-                  >
-                    <Txt strong>{p.name}</Txt>
-                    <Txt size={13} tone={palette.muted}>
-                      {[p.admin1, p.country].filter(Boolean).join(', ')}
-                    </Txt>
-                  </Pressable>
-                ))}
-              </YStack>
-            )}
           </View>
+          {dropdownOpen && (
+            <ScrollView
+              style={[s.dropdown, { top: dropdownTop }]}
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+            >
+              {searchStatus !== '' && (
+                <View style={s.result} accessibilityLiveRegion="polite">
+                  <Txt tone={palette.muted}>{searchStatus}</Txt>
+                </View>
+              )}
+              {results.length > 0 && (
+                <YStack>
+                  {results.map((p) => (
+                    <Pressable
+                      key={p.id}
+                      onPress={() => choose(p)}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        s.result,
+                        pressed && { backgroundColor: palette.line },
+                      ]}
+                    >
+                      <Txt strong>{p.name}</Txt>
+                      <Txt size={13} tone={palette.muted}>
+                        {[p.admin1, p.country].filter(Boolean).join(', ')}
+                      </Txt>
+                    </Pressable>
+                  ))}
+                </YStack>
+              )}
+            </ScrollView>
+          )}
           <XStack
             alignItems="flex-end"
             justifyContent="space-between"
@@ -1136,6 +1184,10 @@ export default function Home() {
             </Txt>
             <XStack gap={12} flexWrap="wrap">
               {[
+                [
+                  'Search data © OpenStreetMap',
+                  'https://www.openstreetmap.org/copyright',
+                ],
                 ['Forecast source', 'https://open-meteo.com/'],
                 [
                   'Radar forecast source',
@@ -1247,7 +1299,17 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  searchBox: { gap: 8 },
+  dropdown: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    maxHeight: 300,
+    zIndex: 3,
+    backgroundColor: palette.panel,
+    borderWidth: 1,
+    borderColor: palette.line,
+    borderRadius: 10,
+  },
   searchField: {
     flex: 1,
     flexDirection: 'row',
@@ -1283,13 +1345,7 @@ const s = StyleSheet.create({
     borderColor: palette.line,
     backgroundColor: palette.panel,
   },
-  result: {
-    padding: 10,
-    borderColor: palette.line,
-    borderWidth: 1,
-    borderRadius: 9,
-    backgroundColor: palette.panel,
-  },
+  result: { paddingHorizontal: 12, paddingVertical: 8 },
   map: {
     height: 330,
     borderRadius: 12,
