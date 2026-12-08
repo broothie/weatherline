@@ -74,6 +74,12 @@ const localClock = new Intl.DateTimeFormat(undefined, {
   minute: '2-digit',
   timeZone: 'UTC',
 });
+function compactHour(time: string) {
+  const digits = time.slice(11, 13);
+  if (!localClock.resolvedOptions().hour12) return digits;
+  const hour = Number(digits);
+  return `${hour % 12 || 12}${hour < 12 ? 'A' : 'P'}`;
+}
 const shortDay = new Intl.DateTimeFormat(undefined, {
   weekday: 'short',
   timeZone: 'UTC',
@@ -495,6 +501,17 @@ function ForecastGrid({
   ];
   return (
     <View style={s.chartFrame}>
+      <View pointerEvents="none" style={s.axisSidebar}>
+        {ticks.map(({ top, offset, label }, i) =>
+          top === undefined ? null : (
+            <View key={i} style={[s.gridTick, { top: top + offset - 8 }]}>
+              <Text selectable={false} style={s.axisValue}>
+                {label}
+              </Text>
+            </View>
+          ),
+        )}
+      </View>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -511,17 +528,6 @@ function ForecastGrid({
           </View>
         </View>
       </ScrollView>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        {ticks.map(({ top, offset, label }, i) =>
-          top === undefined ? null : (
-            <View key={i} style={[s.gridTick, { top: top + offset - 8 }]}>
-              <Text selectable={false} style={s.axisValue}>
-                {label}
-              </Text>
-            </View>
-          ),
-        )}
-      </View>
     </View>
   );
 }
@@ -655,9 +661,7 @@ function ForecastColumn({
             {date}
           </Txt>
         )}
-      </View>
-      <View>
-        <Icon size={20} color={palette.accent} />
+        <Icon size={18} color={palette.accent} />
         <HoverValues
           values={[
             `${label} · ${name} · Low ${degree(low)}${unit}, high ${degree(high)}${unit}`,
@@ -845,9 +849,7 @@ function ForecastCharts({ data, units }: { data: Forecast; units: Units }) {
                   startTime={time}
                   units={units}
                   key={time + i}
-                  label={
-                    j === 0 ? 'Now' : localClock.format(Date.parse(time + 'Z'))
-                  }
+                  label={j === 0 ? 'Now' : compactHour(time)}
                   code={hourly.weather_code[i]}
                   precipitation={quarterBars[j]}
                   fallbackPrecipTotal={
@@ -1562,17 +1564,26 @@ const s = StyleSheet.create({
   scroll: { alignItems: 'center' },
   pageWidth: { width: '100%', maxWidth: 1292, paddingHorizontal: 16 },
   columns: { gap: 14 },
-  chartFrame: { marginHorizontal: -16, paddingLeft: 76 },
+  chartFrame: { flexDirection: 'row', marginRight: -16 },
+  axisSidebar: {
+    width: 60,
+    flexShrink: 0,
+    backgroundColor: '#172c37',
+    borderTopLeftRadius: 12,
+    borderBottomLeftRadius: 12,
+    borderRightWidth: 1,
+    borderRightColor: palette.line,
+  },
   gridTick: {
     position: 'absolute',
-    left: 16,
+    left: 0,
     right: 0,
     height: 16,
     flexDirection: 'row',
     alignItems: 'center',
   },
   axisValue: {
-    width: 60,
+    flex: 1,
     paddingRight: 6,
     textAlign: 'right',
     fontSize: 11,
@@ -1582,7 +1593,8 @@ const s = StyleSheet.create({
   chartBody: {
     flexGrow: 1,
     flexDirection: 'row',
-    borderRadius: 12,
+    borderTopRightRadius: 12,
+    borderBottomRightRadius: 12,
     overflow: 'hidden',
   },
   gridRule: {
@@ -1629,6 +1641,9 @@ const s = StyleSheet.create({
     gap: 4,
   },
   forecastPeriod: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    marginHorizontal: 8,
     position: 'relative',
     zIndex: 1,
     alignItems: 'center',
